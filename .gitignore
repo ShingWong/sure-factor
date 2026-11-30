@@ -3,3 +3,6 @@ dist
 *.tsbuildinfo
 .superpowers/
 graphify-out/
+
+# project brain state (never committed)
+.positronic/
