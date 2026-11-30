@@ -1,0 +1,750 @@
+part: sure-factor
+spec_version: 1
+status: specified
+owner: sure-factor owner-agent
+version: 0.6.2
+license: MIT
+updated: "2026-11-30"
+
+sure_ui:
+  tested: "0.3.8"
+  minimum: "0.3.6"
+  declared: ">=0.3.6 <0.4.0"
+  manifest: "0.3.8"
+  manifest_form: exact-pin
+  note: >
+    Only 0.3.8 is installed and exercised in this tree. 0.3.6 is the floor
+    because document and figure blocks ship from that release. No multi-version
+    CI matrix exists yet, so the range is declared, not proven.
+
+node:
+  declared: ">=20"
+  tested: "20"
+  note: CI runs a single Node 20 job.
+
+generated_artifact_peers:
+  routes:
+    - express
+    - zod
+    - "@shing.wong/sure-factor/sanitize"
+  store:
+    - sure-state
+  client: []
+  declared_in_manifest: false
+  note: >
+    These are consumer requirements of generated code, not runtime
+    dependencies of sure-factor. package.json declares none of them as peers.
+
+invariants:
+  - id: SURE-FACTOR-001
+    title: Deterministic generation
+    statement: >
+      Given the same SchemaInfo, tier, component definition (including the exact
+      catalog YAML bytes), locale, theme, table selection and installed sure-ui
+      version, two invocations in separate Node processes MUST emit
+      byte-identical GeneratedOutput strings and byte-identical
+      generateStore, generateClientComponent and generateReportModule strings.
+      Output MUST NOT depend on filesystem enumeration order, process id, clock,
+      random values, environment variables, locale collation, object identity or
+      insertion order of an unordered source.
+    type: determinism
+    enforcement:
+      - kind: test
+        target: test/determinism.test.ts
+        detail: >
+          Spawn two child processes, hash every artifact with SHA-256 and compare
+          the hashes; repeat with catalog directory entries enumerated in a
+          shuffled order. A third run must equal both.
+      - kind: code
+        target: src/match.ts
+        detail: Sort catalog file names before loading; never rely on readdir order.
+    evidence: []
+    status: specified
+    failure: NONDETERMINISTIC_OUTPUT (hard fail; no artifact is written)
+
+  - id: SURE-FACTOR-002
+    title: Unsupported type or capability fails closed
+    statement: >
+      If no catalog type matches a column, or the matched type lacks an explicit
+      definition for a capability the selected tier requires (validation,
+      sanitization, or hints for the selected locale), generation MUST fail with
+      TYPE_UNMATCHED or CAPABILITY_UNSUPPORTED naming the table, column and
+      capability. It MUST NOT substitute the text type, an empty string, an
+      empty array, or silently skip the field. A null value explicitly declared
+      in the catalog (for example validation.regex null) is a supported no-op;
+      an absent key is not. Empty or unparseable DDL MUST fail with
+      DDL_PARSE_FAILED, not return an empty schema.
+    type: safety
+    enforcement:
+      - kind: test
+        target: test/fail-closed.test.ts
+        detail: >
+          Negative tests: unknown column type, missing tier block, missing
+          sanitize recipe, unparseable DDL and empty DDL must each throw the
+          named code. Assert no output is returned.
+      - kind: runtime
+        target: src/match.ts
+        detail: Remove the text fallback and return a discriminated failure.
+    evidence:
+      - path: src/match.test.ts
+        covers: counter-evidence
+        note: >
+          "falls back to text for unknown columns" and "falls back to text for a
+          name no type claims" assert the opposite of this invariant.
+      - path: src/introspect.ts
+        covers: counter-evidence
+        note: >
+          introspectSchemaFromDdl returns { tables: [] } when nothing parses;
+          it does not throw.
+    status: specified
+    failure: TYPE_UNMATCHED or CAPABILITY_UNSUPPORTED or DDL_PARSE_FAILED
+
+  - id: SURE-FACTOR-003
+    title: One validation plan; server and client agree
+    statement: >
+      All validation rules for a field are produced by one ValidationPlan
+      derived from (column, matched type, tier). GeneratedOutput.validation,
+      the emitted express/zod route, ClientFieldSpec.validation and generated
+      store types MUST be projections of that same plan. For every field the
+      required flag, regex source and flags, minLength, maxLength, enum and
+      lookup MUST be identical across targets. The route MUST NOT select a
+      different tier than the one requested. A malformed catalog regex MUST
+      fail generation with VALIDATION_INVALID; it MUST NOT be treated as an
+      absent constraint.
+    type: correctness
+    enforcement:
+      - kind: test
+        target: test/validation-parity.test.ts
+        detail: >
+          For each tier and each catalog type, generate server and client output
+          for the same column and deep-compare the normalized constraint sets.
+      - kind: runtime
+        target: src/generate.ts
+        detail: >
+          generateRoutes currently reads tiers.production ?? tiers.prototype
+          regardless of the requested tier; it must consume the plan.
+    evidence:
+      - path: src/generate.ts
+        covers: counter-evidence
+        note: >
+          Routes use production/prototype rules even for tier vibe; client
+          Fields use the top-level type.validation, not the tier block; the
+          output.validation map uses tiers[tier]. Three sources can disagree.
+      - path: src/generate-client.ts
+        covers: counter-evidence
+        note: >
+          buildClientFields reads type.validation and type.sanitize.input;
+          validateForm catches a malformed regex and treats it as valid.
+      - path: src/generate.test.ts
+        covers: partial
+        note: Asserts generated validation exists, never that targets agree.
+    status: specified
+    failure: VALIDATION_INVALID (generation stops; no artifact)
+
+  - id: SURE-FACTOR-004
+    title: Sanitization is ordered, idempotent and escaped for its sink
+    statement: >
+      Input sanitation is a closed, ordered pipeline. For every catalog recipe P
+      and every Unicode string x, sanitize(sanitize(x, P), P) MUST equal
+      sanitize(x, P). Steps run in declared order and MUST NOT be reordered,
+      deduplicated or optimized. sanitizeOutput/htmlEscape is a terminal
+      boundary applied exactly once; it is not idempotent and MUST NOT be
+      composed with itself. Every output MUST be escaped for its sink: HTML text
+      and attributes via the documented entity map, URLs via a scheme allowlist
+      plus attribute escaping, JS/TS string literals via JSON.stringify or a
+      context-correct escaper, and SQL identifiers via a quoted-identifier
+      helper if SQL is ever emitted. An unknown step MUST fail with
+      SANITIZE_STEP_UNKNOWN, not be skipped. The generated client copy MUST
+      produce byte-identical results to the server implementation for every
+      step on the same input.
+    type: security
+    enforcement:
+      - kind: test
+        target: test/sanitize-properties.test.ts
+        detail: >
+          Property test over every catalog recipe and a Unicode corpus
+          (astral, bidi, zero-width, controls, HTML metacharacters) for
+          idempotence and server/client byte equality.
+      - kind: test
+        target: test/sanitize-sinks.test.ts
+        detail: >
+          XSS corpus through htmlEscape, rich text, URL and JS literal sinks;
+          assert no breakout.
+      - kind: runtime
+        target: src/sanitize.ts
+        detail: Unknown step currently logs a warning and continues.
+    evidence:
+      - path: src/sanitize.test.ts
+        covers: partial
+        note: >
+          Covers individual steps and explicitly asserts that unknown steps are
+          skipped; no idempotence property.
+      - path: src/generate-client.test.ts
+        covers: partial
+        note: >
+          The server/client parity test samples do not contain an apostrophe or
+          a slash, so the divergent htmlEscape implementations pass. The client
+          maps apostrophe to &#x2F; and never maps slash; the server maps
+          apostrophe to &#39; and slash to &#x2F;.
+    status: specified
+    failure: SANITIZE_STEP_UNKNOWN or SANITIZE_SINK_UNSAFE
+
+  - id: SURE-FACTOR-005
+    title: i18n keys are complete for the selected tier
+    statement: >
+      For the selected locale L and tier T, every i18n key referenced by the
+      emitted template MUST exist in output.i18n with a non-empty value, except
+      help and error.format which MAY be explicitly empty but then MUST NOT
+      render an empty element. The key set MUST include
+      types.<type>.{label,placeholder,help,error.format,error.required} and
+      components.<component>.{submitLabel,cancelLabel,emptyLabel} whenever the
+      template references them. label MUST be a human-readable localized
+      string, not the machine type name. An unsupported locale MUST fail with
+      I18N_LOCALE_UNSUPPORTED; a missing key MUST fail with I18N_KEY_MISSING.
+      Tier locale floors are vibe=en, prototype=en+es, production=en+es+fr.
+    type: compat
+    enforcement:
+      - kind: test
+        target: test/i18n-completeness.test.ts
+        detail: >
+          Parse every template expression, resolve it against output.i18n and
+          the catalog, and fail on any unresolved key or empty required value.
+      - kind: runtime
+        target: src/generate.ts
+        detail: >
+          generateI18n currently emits only type keys and silently returns {} for
+          an unknown locale.
+    evidence:
+      - path: src/generate.test.ts
+        covers: counter-evidence
+        note: >
+          The i18n assertion is Object.keys(result.i18n).length >= 0, which is
+          vacuous. The form template references
+          components.<name>.submitLabel, which generateI18n never emits.
+      - path: src/generate.ts
+        covers: counter-evidence
+        note: >
+          label is set to type.name; hints[locale] missing yields no keys; an
+          unsupported locale produces an empty map with no error.
+    status: specified
+    failure: I18N_LOCALE_UNSUPPORTED or I18N_KEY_MISSING
+
+  - id: SURE-FACTOR-006
+    title: Generated UI uses published sure-ui classes only
+    statement: >
+      Every class emitted by a generator MUST be either published by the
+      installed sure-ui (present in COMPONENTS and in its emitted CSS/JS) or
+      listed in a versioned catalog/private-classes.yaml allowlist with a local
+      rule emitted inside @layer sure.components. No unregistered foo__bar class
+      may reach output. Every sure_ui block MUST be a member of COMPONENTS.
+      Generated CSS MUST use theme tokens for color, spacing and radius; no
+      literal palette values (hex, rgb, hsl, named colors) and no raw px/rem
+      values outside documented structural fallbacks.
+    type: compat
+    enforcement:
+      - kind: test
+        target: test/class-coverage.test.ts
+        detail: >
+          For every cssClasses value and every template default, resolve the
+          class to COMPONENTS/CSS or to the private allowlist; fail on the rest.
+      - kind: test
+        target: src/registry.test.ts
+        detail: Block membership is already checked; extend it to class names.
+    evidence:
+      - path: src/registry.test.ts
+        covers: partial
+        note: >
+          Enforces sure_ui block membership and the form/buttons template
+          coverage. familyOf returns null for any class that is not sure-/btn-/
+          msg-, so private names are explicitly exempted rather than checked.
+      - path: catalog/components/mail-search-filter.yaml
+        covers: counter-evidence
+        note: Declares private class mail-search-filter__chips.
+      - path: catalog/components/preview-panel.yaml
+        covers: counter-evidence
+        note: Declares private preview-panel* classes.
+    status: specified
+    failure: SURE_UI_CLASS_UNPUBLISHED
+
+  - id: SURE-FACTOR-007
+    title: Generated client is framework-free
+    statement: >
+      generateClientComponent().module MUST be a standalone ES module with zero
+      runtime imports (import, require or dynamic import), zero framework
+      references (React, Vue, Svelte, Angular, htmx, jQuery) and zero dependency
+      on sure-factor at runtime. It MUST run in a browser with only DOM globals
+      and MUST NOT mutate global state except through returned elements and
+      caller callbacks. All generated text MUST enter the DOM through
+      textContent or createTextNode. innerHTML is permitted only for a caller-
+      supplied icon after the caller contract declares it trusted, or for
+      generated constants.
+    type: contract
+    enforcement:
+      - kind: test
+        target: src/coverage.test.ts
+        detail: >
+          Every catalog entry must emit a renderForm, renderTable or renderMenu
+          module with no framework import.
+      - kind: test
+        target: src/generate-client.test.ts
+        detail: Emitted modules must parse and, where executed, run under tsc strict.
+      - kind: test
+        target: src/e2e/coverage.test.ts
+        detail: Every demo mounts in Chromium without a pageerror.
+    evidence:
+      - path: src/coverage.test.ts
+        covers: full
+        note: Asserts a renderer exists and no react/vue/htmx/svelte/angular import.
+      - path: src/generate-client.test.ts
+        covers: full
+        note: Parses and executes the emitted sanitiser; compiles menu modules.
+      - path: src/e2e/coverage.test.ts
+        covers: full
+        note: Loads every generated demo in Chromium.
+    status: tested
+    failure: CLIENT_DEPENDENCY_FORBIDDEN
+
+  - id: SURE-FACTOR-008
+    title: Generated artifact dependencies are declared, not invented
+    statement: >
+      Every import specifier in generated output MUST be a declared optional
+      peer or documented consumer requirement. Generated routes import express,
+      zod and sure-factor/sanitize; generated stores import sure-state. Those
+      ranges MUST be declared (or carried in the traceability header) and MUST
+      NOT be invented silently. sure-factor's own runtime dependencies MUST be
+      limited to the declared, reviewed set; moving pg or prettier to optional
+      peers requires a manifest change and a changelog entry. Adding a runtime
+      dependency is a breaking change.
+    type: contract
+    enforcement:
+      - kind: test
+        target: test/dependency-contract.test.ts
+        detail: >
+          Scan generateStore output for import specifiers; every specifier must
+          be in the declared peer/runtime allowlist. Compare package.json
+          dependencies to the allowlist.
+    evidence:
+      - path: package.json
+        covers: counter-evidence
+        note: >
+          No express, zod or sure-state peer is declared, while generated routes
+          import express and zod and generated stores import createEntityStore
+          from sure-state. README claims "No peer dependencies".
+    status: specified
+    failure: DEPENDENCY_UNDECLARED
+
+  - id: SURE-FACTOR-009
+    title: Catalog stays generic
+    statement: >
+      The catalog MUST contain only generic, domain-neutral types and
+      components. It MUST NOT contain product names, customer names, private
+      schemas, pricing, or workflow-specific entities such as mail, chat,
+      patients, insurance claims or medication. Examples MUST use example.com
+      and fictional generic entities (for example users, invoices, contacts).
+      Sensitive-standard types (SSN, EIN, credit card, ICD-10) MAY exist only as
+      generic type definitions with synthetic examples. Vendor or personal URLs
+      are forbidden.
+    type: safety
+    enforcement:
+      - kind: test
+        target: test/catalog-generic.test.ts
+        detail: >
+          Deny-list scan of catalog YAML and README examples for product domain
+          terms, vendor domains and non-example.com URLs; allowlist generic
+          standards by type name.
+      - kind: review
+        target: catalog/types and catalog/components
+        detail: Every new entry needs a domain-neutral justification.
+    evidence:
+      - path: catalog/components/mail-search-filter.yaml
+        covers: counter-evidence
+        note: Mailbox search component with mail-specific filter chips.
+      - path: catalog/components/session-list.yaml
+        covers: counter-evidence
+        note: Chat session list with rename/delete and sure-state cookies.
+      - path: catalog/components/message-actions.yaml
+        covers: counter-evidence
+        note: Per-message chat toolbar.
+      - path: catalog/components/account-settings.yaml
+        covers: counter-evidence
+        note: IMAP/SMTP account settings form.
+      - path: catalog/components/page-footer.yaml
+        covers: counter-evidence
+        note: Example uses the real positronic-ai.us domain.
+      - path: catalog/components/form.yaml
+        covers: counter-evidence
+        note: Example is a patient intake form.
+      - path: catalog/components/crud-resource.yaml
+        covers: counter-evidence
+        note: Example manages insurance claims.
+      - path: catalog/components/form-modal.yaml
+        covers: counter-evidence
+        note: Example adds a medication record.
+      - path: catalog/components/search-filter.yaml
+        covers: counter-evidence
+        note: Example filters patient name, insurance provider and claim status.
+    status: specified
+    failure: CATALOG_DOMAIN_LEAK
+
+  - id: SURE-FACTOR-010
+    title: Serialization round-trips or is explicitly one-way
+    statement: >
+      JSON MUST round-trip exactly for JSON-representable data. YAML MUST
+      round-trip (parseYaml(toYaml(x)) deep-equals x) for the closed catalog
+      schema and MUST quote any scalar that would reparse differently. XML and
+      Markdown are explicitly one-way exports: no lossless round-trip is
+      claimed, and the docs MUST say so. HTML, CSS and JS are generated
+      artifacts, not serialization formats, and are governed by parseability.
+      Every parser MUST fail closed with SERIALIZE_PARSE_FAILED on invalid input
+      instead of returning an empty object. Cyclic input MUST fail with
+      SERIALIZE_CYCLE. Unsupported format names MUST fail with
+      SERIALIZE_FORMAT_UNSUPPORTED.
+    type: correctness
+    enforcement:
+      - kind: test
+        target: test/serialize-properties.test.ts
+        detail: >
+          Property tests for JSON exactness and YAML catalog round-trip; explicit
+          one-way assertions for XML and Markdown; negative tests for invalid
+          input, cycles and unknown formats.
+    evidence:
+      - path: src/serialize.test.ts
+        covers: partial
+        note: >
+          Round-trips one simple YAML fixture with whitespace normalization and
+          asserts unsupported formats throw. It also asserts that invalid YAML
+          becomes {}, which is the opposite of fail-closed.
+      - path: src/serialize.ts
+        covers: counter-evidence
+        note: >
+          fromXml is best-effort and loses type fidelity; toMarkdown has no
+          parser; no cycle detection; invalid YAML is not rejected.
+    status: specified
+    failure: SERIALIZE_PARSE_FAILED, SERIALIZE_CYCLE or SERIALIZE_FORMAT_UNSUPPORTED
+
+  - id: SURE-FACTOR-011
+    title: Every generation carries a traceability header
+    statement: >
+      Every generated artifact MUST start with a machine-readable traceability
+      header containing at least generator, version, catalogSchema,
+      catalogEntry, catalogHash, tier, sureUi, locale, theme, table and every
+      option that affects bytes. The header MUST be stable for identical inputs
+      and parseable without executing the artifact. JS/TS artifacts use a
+      @sure-factor JSON comment; HTML/CSS artifacts use an HTML comment.
+      Artifacts without a header MUST be rejected by the consumer's generation
+      pipeline.
+    type: compat
+    enforcement:
+      - kind: test
+        target: test/traceability.test.ts
+        detail: >
+          For every generator and every component, parse the first line/comment
+          as JSON, require all keys, and compare against the installed versions
+          and the input options.
+      - kind: runtime
+        target: src/generate.ts
+        detail: >
+          Current headers name the component or table only; no version, tier,
+          locale, theme or hash is emitted.
+    evidence:
+      - path: src/generate.ts
+        covers: partial
+        note: >
+          routes say "Generated from sure-factor catalog. Table: <name>"; styles
+          carry theme and blocks; client modules carry catalog/<name>.yaml.
+          None carries a version, tier, locale or hash.
+      - path: src/generate-store.ts
+        covers: counter-evidence
+        note: fullCode has no generation header at all.
+    status: specified
+    failure: TRACEABILITY_MISSING
+
+  - id: SURE-FACTOR-012
+    title: Coverage and demo evidence exists for every component kind
+    statement: >
+      For every catalog component and every renderer kind (form, table, menu,
+      document part), there MUST be a demo generated by the real generator,
+      checked into e2e/demos, and exercised in Chromium. The test MUST assert no
+      pageerror, the expected root element, at least one kind-specific
+      accessibility invariant, and the catalog classes. A missing browser, a
+      skipped test or a stale demo MUST fail the build with COVERAGE_MISSING or
+      DEMO_STALE. CI MUST run the demo generator and require git diff --exit-code
+      e2e/demos to be clean. A skipped backend is not a pass.
+    type: correctness
+    enforcement:
+      - kind: test
+        target: src/e2e/coverage.test.ts
+        detail: >
+          Discovers one demo per catalog entry and checks browser structure and
+          accessibility. Extend to document parts and add the stale-demo diff.
+      - kind: ci
+        target: .github/workflows/ci.yml
+        detail: >
+          Add npm run build:demos and git diff --exit-code e2e/demos after build.
+    evidence:
+      - path: src/e2e/coverage.test.ts
+        covers: partial
+        note: >
+          Enforces one demo per catalog entry and loads each in Chromium. It
+          derives kind from the generated module and covers form/table/menu;
+          document parts are not in this catalog and are not covered.
+      - path: scripts/build-coverage-demos.mjs
+        covers: partial
+        note: >
+          Generates demos from the real generator, but nothing in CI runs it or
+          checks that committed demos are current.
+    status: specified
+    failure: COVERAGE_MISSING or DEMO_STALE
+
+  - id: SURE-FACTOR-013
+    title: sure-ui and Node compatibility ranges are explicit and tested
+    statement: >
+      The tested sure-ui version is exactly 0.3.8. The minimum is 0.3.6 because
+      document and figure blocks ship from that release. The declared supported
+      range is >=0.3.6 <0.4.0 until a CI matrix proves otherwise. package.json
+      MUST declare that range rather than an exact pin. CI MUST run the
+      registry, class-coverage and compose tests against at least 0.3.6 and
+      0.3.8. Node is declared >=20; CI MUST run at least Node 20 and the current
+      LTS. A failure of any block, class or notifications contract at a version
+      inside the range is a release blocker.
+    type: compat
+    enforcement:
+      - kind: ci
+        target: .github/workflows/ci.yml
+        detail: Matrix over sure-ui 0.3.6 and 0.3.8 and Node 20 plus LTS.
+      - kind: manifest
+        target: package.json
+        detail: Replace the exact 0.3.8 pin with the declared range.
+      - kind: test
+        target: src/registry.test.ts
+        detail: >
+          unpublishedBlocks already fails for a missing block; add the same check
+          for every class and for notifications.js exports.
+    evidence:
+      - path: package.json
+        covers: counter-evidence
+        note: 'Declares "@shing.wong/sure-ui": "0.3.8" exactly.'
+      - path: CHANGELOG.md
+        covers: counter-evidence
+        note: Says the dependency was bumped to ^0.3.6, which the manifest does not reflect.
+      - path: src/registry.test.ts
+        covers: partial
+        note: Asserts document and figure exist in the installed COMPONENTS.
+    status: specified
+    failure: SURE_UI_INCOMPATIBLE
+
+  - id: SURE-FACTOR-014
+    title: One resource per generation call
+    statement: >
+      generateForTier MUST emit fields, routes, i18n, validation and
+      sanitization for exactly one table. tableName and resource are aliases;
+      both set and different MUST throw RESOURCE_CONFLICT; an unknown table MUST
+      throw TABLE_NOT_FOUND. With neither set, the first table is used only for
+      legacy single-table calls. No cross-table flattening is permitted.
+    type: correctness
+    enforcement:
+      - kind: test
+        target: src/generate.resources.test.ts
+        detail: >
+          Asserts scoping, first-table default, alias acceptance, unknown table
+          and conflicting selection.
+    evidence:
+      - path: src/generate.resources.test.ts
+        covers: full
+        note: Passing tests for all four behaviours.
+    status: tested
+    failure: TABLE_NOT_FOUND or RESOURCE_CONFLICT
+
+  - id: SURE-FACTOR-015
+    title: Generated artifacts parse and execute
+    statement: >
+      Every emitted JS/TS module MUST parse under the repository TypeScript
+      target and, for client modules, execute in Chromium without a pageerror.
+      Every emitted HTML template MUST contain the required structure for its
+      component kind (form: form element; table: table, thead and tbody;
+      document: section). Generated store code MUST compile under strict mode
+      when sure-state types are present.
+    type: correctness
+    enforcement:
+      - kind: test
+        target: src/generate.parseability.test.ts
+        detail: Generated code parses/compiles.
+      - kind: test
+        target: src/generate-client.test.ts
+        detail: Emitted modules parse and execute.
+      - kind: test
+        target: src/e2e/render.test.ts
+        detail: Real browser render of generated form output.
+    evidence:
+      - path: src/generate.parseability.test.ts
+        covers: full
+        note: Parses generated output.
+      - path: src/generate-client.test.ts
+        covers: full
+        note: Parses and executes generated client modules.
+      - path: src/e2e/render.test.ts
+        covers: partial
+        note: Covers the form path in Chromium; table and document structure are
+          covered by unit assertions, not a browser.
+    status: tested
+    failure: GENERATED_ARTIFACT_INVALID
+
+  - id: SURE-FACTOR-016
+    title: Sensitive types are not emitted into unsafe sinks
+    statement: >
+      Any catalog type with security.encrypt true, or name password, MUST NOT be
+      emitted into a plaintext sink by default. generateForTier MUST either emit
+      an explicit hashing or encryption hook and omit the raw value from
+      responses, or fail with SENSITIVE_SINK_UNSAFE. The catalog security block
+      MUST be machine-checked against the generated route and store. Generated
+      logs MUST NOT contain field values.
+    type: security
+    enforcement:
+      - kind: test
+        target: test/sensitive-types.test.ts
+        detail: >
+          For password, ssn, ein and credit-card columns, assert the generated
+          route does not return the raw value and logs contain no value.
+      - kind: runtime
+        target: src/generate.ts
+        detail: >
+          generateRoutes currently returns sanitizeInput(parsed.data) for every
+          field and ignores security.encrypt.
+    evidence:
+      - path: catalog/types/password.yaml
+        covers: counter-evidence
+        note: Says "hash server-side" / bcrypt, but no hashing is generated.
+      - path: catalog/types/ssn.yaml
+        covers: counter-evidence
+        note: Declares encrypt at rest, but generation ignores it.
+      - path: src/generate.ts
+        covers: counter-evidence
+        note: Route response includes every sanitized field.
+    status: specified
+    failure: SENSITIVE_SINK_UNSAFE
+
+open_items:
+  - id: OPEN-SURE-FACTOR-001
+    question: >
+      Add a cross-process byte-level determinism test and sort catalog
+      enumeration. Until then no determinism claim is allowed.
+    owner: sure-factor owner
+    due: 2026-12-15
+
+  - id: OPEN-SURE-FACTOR-002
+    question: >
+      Decide the fail-closed contract for unmatched columns and missing tier
+      capabilities. Removing the text fallback is a breaking output change and
+      needs a migration note.
+    owner: sure-factor owner
+    due: 2026-12-15
+
+  - id: OPEN-SURE-FACTOR-003
+    question: >
+      Unify validation into one ValidationPlan. Resolve the tier used by routes,
+      add minLength, enum and lookup, make nullable/required parity explicit,
+      and make malformed regex fail generation.
+    owner: sure-factor owner
+    due: 2026-12-15
+
+  - id: OPEN-SURE-FACTOR-004
+    question: >
+      Fix sanitization parity: client htmlEscape maps apostrophe to &#x2F; and
+      omits slash; client stripDirectionOverrides omits U+061C and U+200E/F;
+      unknown steps warn instead of failing. Also escape tableName in generated
+      route string literals.
+    owner: sure-factor owner
+    due: 2026-12-15
+
+  - id: OPEN-SURE-FACTOR-005
+    question: >
+      Emit component-level i18n keys (submitLabel, cancelLabel, emptyLabel),
+      localize labels instead of using the type name, and fail on unsupported
+      locales or missing keys.
+    owner: sure-factor owner
+    due: 2026-12-15
+
+  - id: OPEN-SURE-FACTOR-006
+    question: >
+      Either remove the private preview-panel* and mail-search-filter__chips
+      classes or register them in catalog/private-classes.yaml with local rules.
+      Decide whether unpublished but harmless classes (sure-form__input,
+      sure-table__row) are allowed.
+    owner: sure-factor owner
+    due: 2027-01-15
+
+  - id: OPEN-SURE-FACTOR-007
+    question: >
+      Declare express, zod and sure-state as optional peers with tested ranges
+      (or document them in the generated header). Correct the README claim that
+      there are no peer dependencies.
+    owner: sure-factor owner
+    due: 2026-12-15
+
+  - id: OPEN-SURE-FACTOR-008
+    question: >
+      Remove or relocate product-domain catalog entries (mail-search-filter,
+      session-list, message-actions, account-settings) and rewrite examples
+      that mention patients, insurance claims, medication, mail clients and
+      chat. Replace the positronic-ai.us URL with example.com.
+    owner: sure-factor owner
+    due: 2027-01-15
+
+  - id: OPEN-SURE-FACTOR-009
+    question: >
+      Make invalid YAML/XML input fail closed, add cycle detection, and declare
+      XML and Markdown as one-way in docs and types. Replace the test that
+      accepts invalid YAML as {}.
+    owner: sure-factor owner
+    due: 2026-12-15
+
+  - id: OPEN-SURE-FACTOR-010
+    question: >
+      Define and emit the @sure-factor traceability header for every artifact,
+      including a catalog content hash and sure-ui version.
+    owner: sure-factor owner
+    due: 2027-01-15
+
+  - id: OPEN-SURE-FACTOR-011
+    question: >
+      Add document-part demos and a CI step that regenerates e2e/demos and fails
+      on a diff. Decide how sure-store-owned report entries are represented in
+      this repo's coverage matrix.
+    owner: sure-factor owner
+    due: 2027-01-15
+
+  - id: OPEN-SURE-FACTOR-012
+    question: >
+      Replace the exact sure-ui pin with the declared range and add a CI matrix
+      for 0.3.6 and 0.3.8. Add Node LTS to the matrix.
+    owner: sure-factor owner
+    due: 2026-12-15
+
+  - id: OPEN-SURE-FACTOR-013
+    question: >
+      Implement or explicitly refuse sensitive-type encryption/hashing. The
+      generated route currently returns password, SSN, EIN and card values.
+    owner: sure-factor owner
+    due: 2026-12-15
+
+  - id: OPEN-SURE-FACTOR-014
+    question: >
+      Introduce stable machine-readable error codes for every failure path. The
+      current API mostly throws prose messages, with PostgresConnectionError and
+      PrettierUnavailableError as the exceptions.
+    owner: sure-factor owner
+    due: 2027-01-15
+
+  - id: OPEN-SURE-FACTOR-015
+    question: >
+      Benchmark and enforce the bounds in docs/INVARIANTS.md section 6 (2,000
+      columns, 16 MiB artifacts, 2 s p95, 1 MiB sanitize input, DDL 1 MiB).
+    owner: sure-factor owner
+    due: 2027-01-15
+
+  - id: OPEN-SURE-FACTOR-016
+    question: >
+      Review the trust boundary for renderMenu's caller-supplied icon, which is
+      assigned through innerHTML after only a startsWith('<svg') check.
+    owner: sure-factor owner
+    due: 2026-12-15
