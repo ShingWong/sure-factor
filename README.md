@@ -246,6 +246,25 @@ Template shape follows the catalog entry: form components keep the htmx/express
 `.sure-table__*` cells bound to `{{#each rows}}`), and document parts emit their
 own markup. Class names always come from the entry's `cssClasses`.
 
+### Menu shortcuts
+
+`horizontal-icon-menu` is application chrome, so its items come from the caller.
+An item may carry a display-only `shortcut`, such as `Ctrl+Shift+C`. The
+generated menu puts the same name on both `title` and `aria-label`, using the
+fixed form **`"<Description> (<Shortcut>)"`**:
+
+```ts
+const nav = renderMenu({
+  items: [{ id: 'copy', label: 'Copy', title: 'Copy Output', shortcut: 'Ctrl+Shift+C', onClick }],
+})
+// tooltip and accessible name: "Copy Output (Ctrl+Shift+C)"
+```
+
+`shortcut` is shown, never parsed: it binds no key. The name is rebuilt live
+with `setMenuShortcut(root, id, shortcut)` (pass `null` to clear); a badge
+change through `setMenuBadge(root, id, count)` keeps the shortcut, and the
+combined form is `"<Description> (<Shortcut>) (<N> new)"`.
+
 ### Document parts (report entries)
 
 A catalog entry may describe a **document part** instead of a form. Five optional

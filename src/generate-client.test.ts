@@ -566,3 +566,130 @@ describe('generateClientComponent: menus are chrome, not tables', () => {
     expect(menu.module).not.toContain('GENERATED_FIELDS')
   })
 })
+
+describe('generateClientComponent: menu shortcuts name the control', () => {
+  const schema = introspectSchemaFromDdl(`CREATE TABLE t (id UUID PRIMARY KEY);`)
+
+  function menuModule(): string {
+    return generateClientComponent(schema, {
+      tier: 'prototype',
+      component: 'horizontal-icon-menu',
+      exportName: 'NavMenu',
+    }).module
+  }
+
+  interface MenuModule {
+    menuLabel: (base: string, shortcut?: string | null, badge?: string | null) => string
+    setMenuShortcut: (root: ParentNode, id: string, shortcut: string | null) => void
+    setMenuBadge: (root: ParentNode, id: string, badge: string | number | null) => void
+  }
+
+  /** Compile the emitted module and load it, as a consumer would. */
+  async function loadMenu(): Promise<MenuModule> {
+    const dir = mkdtempSync(joinPath(tmpdir(), 'sure-factor-menu-'))
+    const src = joinPath(dir, 'menu.ts')
+    try {
+      writeFileSync(src, menuModule())
+      const spawnSync = require('node:child_process').spawnSync as typeof import('node:child_process').spawnSync
+      const tsc = new URL('../node_modules/.bin/tsc', import.meta.url).pathname
+      const res = spawnSync(tsc, [
+        '--outDir', dir,
+        '--skipLibCheck',
+        '--target', 'es2022',
+        '--module', 'esnext',
+        '--lib', 'es2022,dom',
+        '--strict',
+        src,
+      ], { encoding: 'utf-8' })
+      const log = `${res.stdout ?? ''}${res.stderr ?? ''}`
+      if (res.status !== 0) {
+        throw new Error(`tsc rejected the emitted menu module:\n${log.split('\n').slice(0, 6).join('\n')}`)
+      }
+      const compiled = joinPath(dir, 'menu.mjs')
+      writeFileSync(compiled, readFileSync(joinPath(dir, 'menu.js'), 'utf8'))
+      return (await import(pathToFileURL(compiled).href)) as MenuModule
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  /**
+   * The smallest DOM the updaters touch: attributes, children, classList and a
+   * root that finds one item. No jsdom, so the test stays offline and
+   * dependency-free.
+   */
+  function fakeMenu() {
+    const attributes = new Map<string, string>([
+      ['data-item', 'copy'],
+      ['data-label', 'Copy'],
+      ['data-shortcut', 'Ctrl+Shift+C'],
+      ['title', 'Copy (Ctrl+Shift+C) (3 new)'],
+      ['aria-label', 'Copy (Ctrl+Shift+C) (3 new)'],
+    ])
+    const classes = new Set(['sure-menu__item', 'sure-menu__item--badged'])
+    const children: Array<{
+      classList: { contains: (name: string) => boolean }
+      textContent: string
+      remove: () => void
+    }> = [{
+      classList: { contains: (name) => name === 'sure-menu__badge' },
+      textContent: '3',
+      remove: () => { children.length = 0 },
+    }]
+    const item = {
+      dataset: { item: 'copy' },
+      children,
+      classList: {
+        contains: (name: string) => classes.has(name),
+        add: (name: string) => { classes.add(name) },
+        remove: (name: string) => { classes.delete(name) },
+      },
+      getAttribute: (name: string) => attributes.get(name) ?? null,
+      setAttribute: (name: string, value: string) => { attributes.set(name, value) },
+      removeAttribute: (name: string) => { attributes.delete(name) },
+      appendChild: (child: (typeof children)[number]) => { children.push(child) },
+    }
+    return { root: { querySelectorAll: () => [item] } as unknown as ParentNode, attributes }
+  }
+
+  it('emits the shortcut contract on the item and on the control', () => {
+    const module = menuModule()
+    expect(module).toContain('shortcut?: string')
+    expect(module).toContain('export function menuLabel(')
+    expect(module).toContain("'data-shortcut'")
+    expect(module).toContain('export function setMenuShortcut(')
+    // Both names use the one formatting function, so they cannot drift.
+    expect(module).toContain('title: menuLabel(baseLabel, shortcut, badgeText)')
+    expect(module).toContain("'aria-label': menuLabel(baseLabel, shortcut, badgeText)")
+    expect(parsesAsModule(module)).toEqual({ ok: true })
+  })
+
+  it('formats description, shortcut and badge in a fixed order', async () => {
+    const { menuLabel } = await loadMenu()
+    expect(menuLabel('Copy')).toBe('Copy')
+    expect(menuLabel('Copy', 'Ctrl+Shift+C')).toBe('Copy (Ctrl+Shift+C)')
+    expect(menuLabel('Copy', null, '3')).toBe('Copy (3 new)')
+    expect(menuLabel('Copy', 'Ctrl+Shift+C', '3')).toBe('Copy (Ctrl+Shift+C) (3 new)')
+  })
+
+  it('updates the live shortcut without dropping the badge, and clears it again', async () => {
+    const { setMenuShortcut, setMenuBadge } = await loadMenu()
+    const { root, attributes } = fakeMenu()
+
+    setMenuShortcut(root, 'copy', 'Ctrl+Shift+D')
+    expect(attributes.get('data-shortcut')).toBe('Ctrl+Shift+D')
+    expect(attributes.get('aria-label')).toBe('Copy (Ctrl+Shift+D) (3 new)')
+    expect(attributes.get('title')).toBe('Copy (Ctrl+Shift+D) (3 new)')
+
+    // Clearing the badge keeps the shortcut: the two updaters share menuLabel.
+    setMenuBadge(root, 'copy', null)
+    expect(attributes.get('data-shortcut')).toBe('Ctrl+Shift+D')
+    expect(attributes.get('aria-label')).toBe('Copy (Ctrl+Shift+D)')
+    expect(attributes.get('title')).toBe('Copy (Ctrl+Shift+D)')
+
+    setMenuShortcut(root, 'copy', null)
+    expect(attributes.has('data-shortcut')).toBe(false)
+    expect(attributes.get('aria-label')).toBe('Copy')
+    expect(attributes.get('title')).toBe('Copy')
+  })
+})

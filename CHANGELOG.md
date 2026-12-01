@@ -3,6 +3,20 @@
 All notable changes to this package are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.3] - 2026-12-01
+
+### Added — menu shortcut contract
+
+- `horizontal-icon-menu` items accept an optional, display-only `shortcut`
+  (for example `Ctrl+Shift+C`). The generated menu names the control
+  `"<Description> (<Shortcut>)"` on both `title` and `aria-label`; without a
+  shortcut the name is unchanged. The shortcut is never parsed and binds no
+  key.
+- The generated module exports `menuLabel(base, shortcut?, badge?)` and
+  `setMenuShortcut(root, id, shortcut)`. A live shortcut update preserves the
+  current badge, and `setMenuBadge` preserves the current shortcut, so the
+  combined form is `"<Description> (<Shortcut>) (<N> new)"`.
+
 ## [Unreleased]
 
 ### Changed — strict guard grammar (slated for 0.6.2; version not bumped here)
