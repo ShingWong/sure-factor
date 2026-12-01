@@ -5,7 +5,7 @@ parameters:
   items:
     type: array
     required: true
-    description: Array of { icon, title, onclick, active? } objects
+    description: Array of { icon, title, shortcut?, onclick, active? } objects. shortcut is a display-only keybinding such as Ctrl+Shift+C; it appears in the tooltip and aria-label as "Description (Shortcut)" and does not bind anything.
   position:
     type: text
     required: false
@@ -37,8 +37,16 @@ example:
     logout (🚪), help (❓), settings (⚙), keys (🔑), models (🤖),
     preview toggle (▶), clear (🗑). Right-aligned with dividers
     between logical groups.
+
+    A copy button declares shortcut="Ctrl+Shift+C", so its tooltip and
+    accessible name both read "Copy Output (Ctrl+Shift+C)". shortcut is
+    display-only: it is shown, never parsed, and binds no key. Update it live
+    with setMenuShortcut(root, id, shortcut), which keeps any badge.
   code: |
     <div class="sure-menu" style="justify-content:flex-end">
+      <button class="sure-menu__item" onclick="copyOutput()"
+        title="Copy Output (Ctrl+Shift+C)"
+        aria-label="Copy Output (Ctrl+Shift+C)">📋</button>
       <button class="sure-menu__item" onclick="logout()" title="Logout">🚪</button>
       <button class="sure-menu__item" onclick="help()" title="Help">❓</button>
       <div class="sure-menu__divider"></div>

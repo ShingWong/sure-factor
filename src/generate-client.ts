@@ -216,6 +216,12 @@ export interface MenuItem {
   icon?: string
   /** Tooltip and accessible name; defaults to the label. */
   title?: string
+  /**
+   * Display-only keybinding, such as \`Ctrl+Shift+A\`. It is shown in the
+   * tooltip and the accessible name as \`<Description> (<Shortcut>)\`; it is
+   * not parsed and it binds nothing.
+   */
+  shortcut?: string
   /** Renders an anchor instead of a button. */
   href?: string
   /** The current page. */
@@ -246,6 +252,38 @@ export interface MenuOptions {
 }
 
 export const CSS_CLASSES = ${JSON.stringify(component.cssClasses ?? {}, null, 2)}
+
+/**
+ * Build the tooltip and accessible name for an item.
+ *
+ * The order is deliberate: description, then shortcut, then badge. A live
+ * badge update therefore never hides the keybinding that explains the action.
+ *   menuLabel('Copy')                       -> 'Copy'
+ *   menuLabel('Copy', 'Ctrl+Shift+C')       -> 'Copy (Ctrl+Shift+C)'
+ *   menuLabel('Copy', null, '3')            -> 'Copy (3 new)'
+ *   menuLabel('Copy', 'Ctrl+Shift+C', '3')  -> 'Copy (Ctrl+Shift+C) (3 new)'
+ */
+export function menuLabel(base: string, shortcut?: string | null, badge?: string | null): string {
+  const parts = [base]
+  if (shortcut) parts.push(\`(\${shortcut})\`)
+  if (badge) parts.push(\`(\${badge} new)\`)
+  return parts.join(' ')
+}
+
+/** Locate an item by its stable id without re-rendering the bar. */
+function findMenuItem(root: ParentNode, id: string): HTMLElement | undefined {
+  return Array.from(root.querySelectorAll<HTMLElement>('[data-item]')).find(
+    (element) => element.dataset.item === id,
+  )
+}
+
+/** The current badge text, if the item has one. */
+function menuBadge(item: HTMLElement): string | null {
+  const span = Array.from(item.children).find((child) =>
+    child.classList.contains(${JSON.stringify(badgeClass)}),
+  ) as HTMLElement | undefined
+  return span?.textContent ?? null
+}
 
 export function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -295,6 +333,7 @@ export function renderMenu(options: MenuOptions): HTMLElement {
       ? null
       : String(item.badge)
     const baseLabel = item.title ?? item.label
+    const shortcut = item.shortcut ? String(item.shortcut) : null
     const classes = [
       ${JSON.stringify(itemClass)},
       item.active ? ${JSON.stringify(activeClass)} : '',
@@ -303,10 +342,12 @@ export function renderMenu(options: MenuOptions): HTMLElement {
     const attrs = {
       class: classes,
       ...(pinned && !item.dividerBefore ? { style: 'margin-inline-start:auto' } : {}),
-      title: badgeText ? \`\${baseLabel} (\${badgeText} new)\` : baseLabel,
-      // Kept so setMenuBadge can rebuild the accessible name without guessing.
+      title: menuLabel(baseLabel, shortcut, badgeText),
+      // Kept so setMenuBadge and setMenuShortcut can rebuild the accessible
+      // name without guessing what the description or keybinding were.
       'data-label': baseLabel,
-      'aria-label': badgeText ? \`\${baseLabel} (\${badgeText} new)\` : baseLabel,
+      'data-shortcut': shortcut ?? undefined,
+      'aria-label': menuLabel(baseLabel, shortcut, badgeText),
       'data-item': item.id,
       ...(item.active ? { 'aria-current': 'page' } : {}),
       ...(item.href ? { href: item.href } : { type: 'button' }),
@@ -351,12 +392,11 @@ export function renderMenu(options: MenuOptions): HTMLElement {
  * Pass null (or 0) to clear it.
  */
 export function setMenuBadge(root: ParentNode, id: string, badge: string | number | null): void {
-  const item = Array.from(root.querySelectorAll<HTMLElement>('[data-item]')).find(
-    (element) => element.dataset.item === id,
-  )
+  const item = findMenuItem(root, id)
   if (!item) return
 
   const label = item.getAttribute('data-label') ?? item.getAttribute('aria-label') ?? ''
+  const shortcut = item.getAttribute('data-shortcut')
   const text = badge === null || badge === '' || badge === 0 || badge === '0' ? '' : String(badge)
   const existing = Array.from(item.children).find((child) =>
     child.classList.contains(${JSON.stringify(badgeClass)}),
@@ -365,8 +405,9 @@ export function setMenuBadge(root: ParentNode, id: string, badge: string | numbe
   if (text === '') {
     existing?.remove()
     item.classList.remove(${JSON.stringify(badgedClass)})
-    item.setAttribute('aria-label', label)
-    item.setAttribute('title', label)
+    const name = menuLabel(label, shortcut, null)
+    item.setAttribute('aria-label', name)
+    item.setAttribute('title', name)
     return
   }
 
@@ -374,8 +415,30 @@ export function setMenuBadge(root: ParentNode, id: string, badge: string | numbe
   span.textContent = text
   if (!existing) item.appendChild(span)
   item.classList.add(${JSON.stringify(badgedClass)})
-  item.setAttribute('aria-label', \`\${label} (\${text} new)\`)
-  item.setAttribute('title', \`\${label} (\${text} new)\`)
+  const name = menuLabel(label, shortcut, text)
+  item.setAttribute('aria-label', name)
+  item.setAttribute('title', name)
+}
+
+/**
+ * Set (or clear) an item's display-only shortcut without re-rendering the bar.
+ *
+ * Keybindings change while a page is open (a settings screen rebinds them), so
+ * the label is rebuilt from data-label, the current badge and the new shortcut.
+ * Pass null to clear it. This binds nothing: it only changes the tooltip and
+ * the accessible name.
+ */
+export function setMenuShortcut(root: ParentNode, id: string, shortcut: string | null): void {
+  const item = findMenuItem(root, id)
+  if (!item) return
+
+  const label = item.getAttribute('data-label') ?? item.getAttribute('aria-label') ?? ''
+  const value = shortcut ? String(shortcut) : null
+  if (value) item.setAttribute('data-shortcut', value)
+  else item.removeAttribute('data-shortcut')
+  const name = menuLabel(label, value, menuBadge(item))
+  item.setAttribute('aria-label', name)
+  item.setAttribute('title', name)
 }
 
 export default renderMenu
