@@ -62,7 +62,7 @@
     },
     "credit-card": {
       "label": "Credit Card Number",
-      "placeholder": "4111 1111 1111 1111",
+      "placeholder": "#### #### #### ####",
       "help": "Enter a valid credit card number",
       "error": {
         "format": "Enter a valid credit card number",
@@ -72,7 +72,7 @@
     },
     "ssn": {
       "label": "Social Security Number",
-      "placeholder": "123-45-6789",
+      "placeholder": "###-##-####",
       "help": "Enter a valid SSN",
       "error": {
         "format": "Enter a valid SSN (XXX-XX-XXXX)",

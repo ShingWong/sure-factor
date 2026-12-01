@@ -2,7 +2,7 @@
   "types": {
     "email": {
       "label": "Adresse Email",
-      "placeholder": "vous@exemple.com",
+      "placeholder": "vous@example.com",
       "help": "Saisissez une adresse email valide",
       "error": {
         "format": "Saisissez une adresse email valide",
@@ -62,7 +62,7 @@
     },
     "credit-card": {
       "label": "Numéro de Carte Bancaire",
-      "placeholder": "4111 1111 1111 1111",
+      "placeholder": "#### #### #### ####",
       "help": "Saisissez un numéro de carte bancaire valide",
       "error": {
         "format": "Saisissez un numéro de carte valide",
@@ -72,7 +72,7 @@
     },
     "ssn": {
       "label": "Numéro de Sécurité Sociale",
-      "placeholder": "123-45-6789",
+      "placeholder": "###-##-####",
       "help": "Saisissez un SSN valide",
       "error": {
         "format": "Saisissez un SSN valide (XXX-XX-XXXX)",
@@ -92,7 +92,7 @@
     },
     "url": {
       "label": "Site Web",
-      "placeholder": "https://exemple.com",
+      "placeholder": "https://example.com",
       "help": "Saisissez une URL valide incluant http:// ou https://",
       "error": {
         "format": "Saisissez une URL valide",

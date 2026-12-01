@@ -25,13 +25,13 @@ hints:
       format: Invalid email address
       required: Email is required
   es:
-    placeholder: 'usuario@ejemplo.com'
+    placeholder: 'usuario@example.com'
     help: Dirección de correo electrónico
     error:
       format: Dirección de correo electrónico inválida
       required: Correo electrónico es obligatorio
   fr:
-    placeholder: 'utilisateur@exemple.com'
+    placeholder: 'utilisateur@example.com'
     help: Adresse e-mail
     error:
       format: Adresse e-mail invalide
@@ -44,11 +44,11 @@ tiers:
   prototype:
     validation: { regex: ^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$, maxLength: 254 }
     sanitize: [trim, lowercase, normalize: NFKC, stripControl, slice(0, 254)]
-    hints: { en: { placeholder: 'user@example.com', help: 'Email address' }, es: { placeholder: 'usuario@ejemplo.com', help: 'Dirección de correo electrónico' } }
+    hints: { en: { placeholder: 'user@example.com', help: 'Email address' }, es: { placeholder: 'usuario@example.com', help: 'Dirección de correo electrónico' } }
   production:
     validation: { regex: ^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$, maxLength: 254, lookup: null }
     sanitize: [trim, lowercase, normalize: NFKC, stripControl, slice(0, 254)]
-    hints: { en: { placeholder: 'user@example.com', help: 'Email address' }, es: { placeholder: 'usuario@ejemplo.com', help: 'Dirección de correo electrónico' }, fr: { placeholder: 'utilisateur@exemple.com', help: 'Adresse e-mail' } }
+    hints: { en: { placeholder: 'user@example.com', help: 'Email address' }, es: { placeholder: 'usuario@example.com', help: 'Dirección de correo electrónico' }, fr: { placeholder: 'utilisateur@example.com', help: 'Adresse e-mail' } }
 security:
   encrypt: false
   notes:
