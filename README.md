@@ -190,7 +190,7 @@ sanitize:
   output: [htmlEscape]
 hints:
   en: { placeholder: 'user@example.com', help: 'Email address' }
-  es: { placeholder: 'usuario@ejemplo.com', help: 'Dirección de correo' }
+  es: { placeholder: 'usuario@example.com', help: 'Dirección de correo' }
   fr: { placeholder: 'utilisateur@example.com', help: 'Adresse e-mail' }
 tiers:
   vibe:
