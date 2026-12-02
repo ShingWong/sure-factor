@@ -122,6 +122,19 @@ describe('generateClientComponent', () => {
     expect(module).toContain('novalidate: true')
   })
 
+  it('sets control values as properties, not HTML attributes', () => {
+    const { module } = gen('CREATE TABLE t (kind VARCHAR(10), note TEXT);')
+    expect(module).not.toContain("value: field.control === 'select'")
+    expect(module).toContain('select.value = value')
+    expect(module).toContain('textarea.value = value')
+    expect(module).toContain('input.value = value')
+  })
+
+  it('applies style objects without stringifying them', () => {
+    const { module } = gen('CREATE TABLE t (email VARCHAR(255));', 'data-table')
+    expect(module).toContain("key === 'style' && typeof value === 'object'")
+  })
+
   it('qualifies colliding column names so no field is lost', () => {
     const { fields } = gen()
     const names = fields.map((f) => f.name)
