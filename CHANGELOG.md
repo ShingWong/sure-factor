@@ -3,6 +3,24 @@
 All notable changes to this package are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-06
+
+### Added — additive `SchemaInfo.indexes`
+
+- `SchemaInfo` now carries an optional `indexes?: IndexInfo[]`. Each entry has
+  `name`, `table`, `columns`, optional `unique`, and an optional `kind` of
+  `btree`, `partial`, `expression` or `fts`. The field is additive and optional:
+  existing caller-built schemas and consumers that ignore it remain valid.
+- `introspectSchemaFromDdl()` reads `CREATE [UNIQUE] INDEX … ON … [(…)]
+  [WHERE …]`, including quoted and schema-qualified names, expression indexes,
+  and ordering/collation details on bare columns. It also reads
+  `CREATE VIRTUAL TABLE … USING fts5(…)` as a `fts` index whose `table` is the
+  declared `content=` table.
+- `introspectSchema()` reads the same shapes from PostgreSQL via
+  `pg_get_indexdef()`, so live and DDL introspection share one parser. Index
+  methods the module does not classify (for example `GIN` or `hash`) leave
+  `kind` absent rather than guessing.
+
 ## [0.6.3] - 2026-12-01
 
 ### Added — menu shortcut contract

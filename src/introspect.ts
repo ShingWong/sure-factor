@@ -20,8 +20,41 @@ export interface TableInfo {
   columns: ColumnInfo[]
 }
 
+/**
+ * The shape of an index, when its declaration makes it classifiable.
+ *
+ * `btree` is the ordinary ordered index; `partial` carries a `WHERE` predicate;
+ * `expression` indexes a computed value rather than a bare column; `fts` is a
+ * full-text index or virtual table. An absent `kind` means the declaration used
+ * a method this module does not classify (for example Postgres `GIN` or
+ * `hash`) — an explicit absence is more honest than a wrong label.
+ */
+export type IndexKind = 'btree' | 'partial' | 'expression' | 'fts'
+
+export interface IndexInfo {
+  /** Index name, unquoted and without a schema qualifier. */
+  name: string
+  /**
+   * Table the index belongs to, unquoted. For an FTS virtual table this is its
+   * declared content table when there is one, otherwise the virtual table.
+   */
+  table: string
+  /** Indexed columns or expressions, in declaration order. */
+  columns: string[]
+  /** True when the declaration carries `UNIQUE`. */
+  unique?: boolean
+  /** Index shape, when the declaration makes it classifiable. */
+  kind?: IndexKind
+}
+
 export interface SchemaInfo {
   tables: TableInfo[]
+  /**
+   * Indexes declared by the schema, in declaration order. Additive and
+   * optional: a caller-built `SchemaInfo`, or one produced before this field
+   * existed, remains valid.
+   */
+  indexes?: IndexInfo[]
 }
 
 /** Minimal shape of the `pg` query result this module needs. */
@@ -140,6 +173,22 @@ export async function introspectSchema(
       [schemas]
     )
 
+    // `pg_get_indexdef` returns a complete CREATE INDEX statement, which the
+    // same parser used for DDL files can read. That keeps one interpretation of
+    // index shape instead of two that can drift.
+    const indexResult = await queryable.query(
+      `SELECT n.nspname AS table_schema,
+              t.relname AS table_name,
+              pg_get_indexdef(ix.indexrelid) AS index_def
+         FROM pg_index ix
+         JOIN pg_class i ON i.oid = ix.indexrelid
+         JOIN pg_class t ON t.oid = ix.indrelid
+         JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = ANY($1::text[])
+        ORDER BY n.nspname, t.relname, i.relname`,
+      [schemas]
+    )
+
     const keyOf = (s: string, t: string) => `${s}.${t}`
 
     const constraints = new Map<
@@ -195,7 +244,20 @@ export async function introspectSchema(
       columns: columnsByTable.get(keyOf(row.table_schema, row.table_name)) ?? [],
     }))
 
-    return { tables }
+    const indexes: IndexInfo[] = []
+    for (const row of rows<{
+      table_schema: string
+      table_name: string
+      index_def: string
+    }>(indexResult)) {
+      for (const index of parseSchemaIndexes(row.index_def)) {
+        // The catalog row is authoritative for the table name; the definition
+        // is authoritative for its columns, uniqueness and shape.
+        indexes.push({ ...index, table: row.table_name.toLowerCase() })
+      }
+    }
+
+    return { tables, indexes }
   } finally {
     // Only close a connection this call opened; an injected client stays the
     // caller's responsibility.
@@ -204,7 +266,7 @@ export async function introspectSchema(
 }
 
 const IDENT = '"(?:[^"]|"")*"|[A-Za-z_][A-Za-z0-9_$]*'
-const QUALIFIED = `(?:${IDENT}\\s*\\.\\s*)?${IDENT}`
+const QUALIFIED = `(?:${IDENT}\\s*\\.\\s*)?(?:${IDENT})`
 
 /** Strip surrounding double quotes and unescape doubled quotes. */
 function unquoteIdent(ident: string): string {
@@ -506,6 +568,155 @@ function splitColumnDef(trimmed: string): { name: string; type: string; rest: st
   return { name, type, rest }
 }
 
+interface LocatedIndex {
+  /** Offset of the declaration in the DDL, so the result keeps source order. */
+  at: number
+  index: IndexInfo
+}
+
+/** Take the last dot-separated segment of a possibly schema-qualified name. */
+function lastIdentifier(qualified: string): string {
+  // Split on dots that are outside double quotes, so `"a.b"` stays one name.
+  const parts = qualified.trim().split(/\.(?=(?:[^"]*"[^"]*")*[^"]*$)/)
+  return unquoteIdent(parts[parts.length - 1] ?? qualified)
+}
+
+const BARE_IDENT_RE = new RegExp(`^${IDENT}$`)
+
+/**
+ * Read one entry of an index column list.
+ *
+ * A bare column may carry `ASC`/`DESC`, `NULLS FIRST|LAST` or `COLLATE`; those
+ * are ordering details, not the indexed value. Anything else is an expression
+ * and is kept verbatim, because reconstructing it would be a guess.
+ */
+function indexColumn(part: string): { value: string; expression: boolean } {
+  const trimmed = part.replace(/\s+/g, ' ').trim()
+  const bare = trimmed
+    .replace(/\s+NULLS\s+(?:FIRST|LAST)$/i, '')
+    .replace(/\s+(?:ASC|DESC)$/i, '')
+    .replace(/\s+COLLATE\s+(?:"(?:[^"]|"")*"|[A-Za-z_][A-Za-z0-9_$]*)$/i, '')
+    .trim()
+  return BARE_IDENT_RE.test(bare)
+    ? { value: unquoteIdent(bare), expression: false }
+    : { value: trimmed, expression: true }
+}
+
+/** The rest of one statement, stopping at its terminator. */
+function statementTail(ddl: string, from: number): string {
+  const tail = ddl.slice(from)
+  const semicolon = tail.indexOf(';')
+  return semicolon === -1 ? tail : tail.slice(0, semicolon)
+}
+
+const INDEX_RE = new RegExp(
+  `CREATE\\s+(UNIQUE\\s+)?INDEX\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(${QUALIFIED})\\s+ON\\s+(${QUALIFIED})(?:\\s+USING\\s+(${IDENT}))?`,
+  'gi'
+)
+
+/** Read `CREATE [UNIQUE] INDEX … ON … [(…)] [WHERE …]` statements. */
+function parseIndexesFromDdl(ddl: string): LocatedIndex[] {
+  const found: LocatedIndex[] = []
+  INDEX_RE.lastIndex = 0
+  for (let match = INDEX_RE.exec(ddl); match; match = INDEX_RE.exec(ddl)) {
+    const openIdx = findOpenParen(ddl, match.index + match[0].length)
+    if (openIdx === -1) break
+    const block = readBalancedBlock(ddl, openIdx)
+    if (!block) break
+
+    const columns = splitTopLevel(block.body)
+      .map(indexColumn)
+      .filter((column) => column.value !== '')
+    if (columns.length === 0) continue
+
+    // `USING` names a method; absence means the engine's default (btree on
+    // both SQLite and PostgreSQL). Other methods are deliberately unclassified.
+    const method = match[4] ? unquoteIdent(match[4]).toLowerCase() : null
+    const partial = /\bWHERE\b/i.test(statementTail(ddl, block.end))
+    const expression = columns.some((column) => column.expression)
+    let kind: IndexKind | undefined
+    if (method === 'fts5' || method === 'fts') kind = 'fts'
+    else if (partial) kind = 'partial'
+    else if (expression) kind = 'expression'
+    else if (method === null || method === 'btree') kind = 'btree'
+
+    found.push({
+      at: match.index,
+      index: {
+        name: lastIdentifier(match[2]!).toLowerCase(),
+        table: lastIdentifier(match[3]!).toLowerCase(),
+        columns: columns.map((column) => column.value),
+        unique: match[1] !== undefined,
+        ...(kind ? { kind } : {}),
+      },
+    })
+  }
+  return found
+}
+
+const VIRTUAL_TABLE_RE = new RegExp(
+  `CREATE\\s+VIRTUAL\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(${QUALIFIED})\\s+USING\\s+(${IDENT})`,
+  'gi'
+)
+
+/**
+ * Read `CREATE VIRTUAL TABLE … USING fts5(…)` as a full-text index.
+ *
+ * The content table is the one the FTS table indexes, so that is the `table`
+ * reported; without a `content=` option the virtual table indexes itself.
+ * Option assignments (`tokenize=`, `content_rowid=`, …) are not columns.
+ */
+function parseFtsVirtualTables(ddl: string): LocatedIndex[] {
+  const found: LocatedIndex[] = []
+  VIRTUAL_TABLE_RE.lastIndex = 0
+  for (let match = VIRTUAL_TABLE_RE.exec(ddl); match; match = VIRTUAL_TABLE_RE.exec(ddl)) {
+    const module = unquoteIdent(match[2]!).toLowerCase()
+    if (module !== 'fts5' && module !== 'fts') continue
+
+    const openIdx = findOpenParen(ddl, match.index + match[0].length)
+    if (openIdx === -1) break
+    const block = readBalancedBlock(ddl, openIdx)
+    if (!block) break
+
+    const columns: string[] = []
+    let content: string | null = null
+    for (const rawPart of splitTopLevel(block.body)) {
+      const part = rawPart.replace(/\s+/g, ' ').trim()
+      if (!part) continue
+      const option = /^([A-Za-z_][A-Za-z0-9_$]*)\s*=\s*(.*)$/.exec(part)
+      if (option) {
+        if (option[1]!.toLowerCase() === 'content') {
+          // Strip one matching pair of quotes around the table name.
+          content = option[2]!.trim().replace(/^(['"])([\s\S]*)\1$/, '$2')
+        }
+        continue
+      }
+      const column = indexColumn(part)
+      if (column.value) columns.push(column.value)
+    }
+
+    const name = lastIdentifier(match[1]!).toLowerCase()
+    found.push({
+      at: match.index,
+      index: {
+        name,
+        table: content ? lastIdentifier(content).toLowerCase() : name,
+        columns,
+        unique: false,
+        kind: 'fts',
+      },
+    })
+  }
+  return found
+}
+
+/** Combine both index declarations in source order. */
+function parseSchemaIndexes(ddl: string): IndexInfo[] {
+  return [...parseIndexesFromDdl(ddl), ...parseFtsVirtualTables(ddl)]
+    .sort((a, b) => a.at - b.at)
+    .map((located) => located.index)
+}
+
 export function introspectSchemaFromDdl(rawDdl: string): SchemaInfo {
   // Comments are documentation, not schema: strip them first so a `--` note
   // beside a column stays a note (and a commented-out statement is ignored).
@@ -649,5 +860,5 @@ export function introspectSchemaFromDdl(rawDdl: string): SchemaInfo {
   }
 
   attachColumnComments(ddl, tables)
-  return { tables }
+  return { tables, indexes: parseSchemaIndexes(ddl) }
 }
