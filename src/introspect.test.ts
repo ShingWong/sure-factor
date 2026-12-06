@@ -303,6 +303,110 @@ describe('introspectSchemaFromDdl', () => {
   })
 })
 
+describe('introspectSchemaFromDdl: indexes are additive and optional', () => {
+  it('returns an empty list when the schema declares no index', () => {
+    const schema = introspectSchemaFromDdl('CREATE TABLE t (id INTEGER);')
+    expect(schema.indexes).toEqual([])
+  })
+
+  it('parses plain and unique indexes with their columns in order', () => {
+    const ddl = `CREATE TABLE documents (
+      id INTEGER PRIMARY KEY,
+      title TEXT,
+      author TEXT
+    );
+    CREATE INDEX ix_documents_title ON documents (title);
+    CREATE UNIQUE INDEX ux_documents_title_author ON documents (title, author);`
+    expect(introspectSchemaFromDdl(ddl).indexes).toEqual([
+      { name: 'ix_documents_title', table: 'documents', columns: ['title'], unique: false, kind: 'btree' },
+      {
+        name: 'ux_documents_title_author',
+        table: 'documents',
+        columns: ['title', 'author'],
+        unique: true,
+        kind: 'btree',
+      },
+    ])
+  })
+
+  it('classifies a partial index from its WHERE clause', () => {
+    const ddl = `CREATE TABLE documents (id INTEGER, published_at TEXT);
+      CREATE INDEX ix_documents_live ON documents (published_at) WHERE published_at IS NOT NULL;`
+    expect(introspectSchemaFromDdl(ddl).indexes?.[0]).toMatchObject({
+      name: 'ix_documents_live',
+      columns: ['published_at'],
+      kind: 'partial',
+    })
+  })
+
+  it('keeps an expression verbatim and classifies it as expression', () => {
+    const ddl = `CREATE TABLE documents (id INTEGER, title TEXT);
+      CREATE UNIQUE INDEX ux_documents_lower_title ON documents (lower(title));`
+    expect(introspectSchemaFromDdl(ddl).indexes?.[0]).toMatchObject({
+      name: 'ux_documents_lower_title',
+      columns: ['lower(title)'],
+      unique: true,
+      kind: 'expression',
+    })
+  })
+
+  it('reads an FTS virtual table as a full-text index over its content table', () => {
+    const ddl = `CREATE TABLE documents (id INTEGER, title TEXT, author TEXT, body TEXT);
+      CREATE VIRTUAL TABLE documents_fts USING fts5(
+        title, author, body,
+        content='documents', content_rowid='rowid', tokenize='unicode61'
+      );`
+    expect(introspectSchemaFromDdl(ddl).indexes).toEqual([
+      {
+        name: 'documents_fts',
+        table: 'documents',
+        columns: ['title', 'author', 'body'],
+        unique: false,
+        kind: 'fts',
+      },
+    ])
+  })
+
+  it('keeps declaration order across ordinary and full-text indexes', () => {
+    const ddl = `CREATE TABLE documents (id INTEGER, title TEXT, body TEXT);
+      CREATE VIRTUAL TABLE documents_fts USING fts5(title, body, content='documents');
+      CREATE INDEX ix_documents_title ON documents (title);`
+    expect(introspectSchemaFromDdl(ddl).indexes?.map(i => i.name)).toEqual([
+      'documents_fts',
+      'ix_documents_title',
+    ])
+  })
+
+  it('reads the CREATE INDEX shape pg_get_indexdef returns', () => {
+    const ddl = `CREATE UNIQUE INDEX public.ux_documents_title
+      ON public.documents USING btree (title)`
+    expect(introspectSchemaFromDdl(ddl).indexes).toEqual([
+      { name: 'ux_documents_title', table: 'documents', columns: ['title'], unique: true, kind: 'btree' },
+    ])
+  })
+
+  it('leaves an unclassified index method without a kind', () => {
+    const ddl = `CREATE TABLE documents (id INTEGER, body TEXT);
+      CREATE INDEX ix_documents_body ON documents USING gin (body);`
+    const index = introspectSchemaFromDdl(ddl).indexes?.[0]
+    expect(index).toMatchObject({ name: 'ix_documents_body', columns: ['body'] })
+    expect(index && 'kind' in index).toBe(false)
+  })
+
+  it('strips ordering and collation details from a bare column', () => {
+    const ddl = `CREATE TABLE documents (id INTEGER, title TEXT);
+      CREATE INDEX ix_documents_title ON documents (title COLLATE NOCASE DESC);`
+    expect(introspectSchemaFromDdl(ddl).indexes?.[0]?.columns).toEqual(['title'])
+  })
+
+  it('does not read index statements inside comments', () => {
+    const ddl = `CREATE TABLE documents (id INTEGER, title TEXT);
+      -- CREATE INDEX ix_ghost ON documents (title);
+      /* CREATE UNIQUE INDEX ux_ghost ON documents (title); */`
+    expect(introspectSchemaFromDdl(ddl).indexes).toEqual([])
+  })
+})
+
 describe('introspectSchema argument validation', () => {
   it('rejects an empty connection string', async () => {
     await expect(introspectSchema('')).rejects.toThrow(TypeError)
@@ -375,6 +479,17 @@ describe('introspectSchema argument validation', () => {
             ],
           }
         }
+        if (sql.includes('pg_index')) {
+          return {
+            rows: [
+              {
+                table_schema: 'public',
+                table_name: 'users',
+                index_def: 'CREATE UNIQUE INDEX users_email_key ON public.users USING btree (email)',
+              },
+            ],
+          }
+        }
         return { rows: [{ table_schema: 'public', table_name: 'users', column_name: 'id', primary_key: true, foreign_table: null, foreign_column: null }] }
       },
     }
@@ -388,15 +503,24 @@ describe('introspectSchema argument validation', () => {
     expect(id.isPrimaryKey).toBe(true)
     const email = result.tables[0]!.columns[1]!
     expect(email.maxLength).toBe(255)
+    expect(result.indexes).toEqual([
+      {
+        name: 'users_email_key',
+        table: 'users',
+        columns: ['email'],
+        unique: true,
+        kind: 'btree',
+      },
+    ])
     // The schema filter must be passed through as a bound parameter rather than
     // interpolated into the SQL. Every catalog query must carry it.
     const selectQueries = calls.filter(c => c.trimStart().toUpperCase().startsWith('SELECT'))
-    expect(selectQueries.length).toBe(3)
+    expect(selectQueries.length).toBe(4)
     for (const sql of selectQueries) {
       expect(sql, 'schema filter missing').toContain('ANY($1::text[])')
     }
     // Every query must bind the requested schemas as $1.
-    expect(sentValues).toHaveLength(3)
+    expect(sentValues).toHaveLength(4)
     for (const v of sentValues) {
       expect(v).toEqual([['public']])
     }

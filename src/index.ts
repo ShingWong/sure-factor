@@ -8,7 +8,7 @@
 //
 // Public API
 export { introspectSchema, introspectSchemaFromDdl, PostgresConnectionError } from './introspect.js'
-export type { ColumnInfo, TableInfo, SchemaInfo } from './introspect.js'
+export type { ColumnInfo, TableInfo, SchemaInfo, IndexInfo, IndexKind } from './introspect.js'
 
 export { matchColumnToType, matchColumnToTypeSync, loadAllTypesSync, type TypeMatchResult } from './match.js'
 
