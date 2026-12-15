@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 import { readFileSync, existsSync } from 'fs'
 import { createRequire } from 'module'
 import { join, dirname } from 'path'
@@ -394,10 +395,11 @@ function generateApprovalBannerTemplate(component: CatalogComponent, _fields: Sc
 }
 
 /** True when the catalog entry declares the BEM roles of a table. Mirrors the
- *  client target's test so both targets classify the same components alike. */
+ *  client target's test so both targets classify the same components alike.
+ *  `header` alone is not enough: auth forms declare a `sure-auth__header`. */
 function isTableComponent(component: CatalogComponent): boolean {
   const cc = component.cssClasses ?? {}
-  return typeof cc.row === 'string' || typeof cc.cell === 'string' || typeof cc.header === 'string'
+  return typeof cc.row === 'string' || typeof cc.cell === 'string'
 }
 
 function generateFormTemplate(component: CatalogComponent, fields: ScopedField[]): string {
