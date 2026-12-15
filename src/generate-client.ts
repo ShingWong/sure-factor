@@ -715,6 +715,7 @@ export default renderTreeTable
 function renderSplitLineEditorModule(component: CatalogComponent, fields: ClientFieldSpec[]): string {
   const cc = component.cssClasses ?? {}
   const cls = (key: string, fallback: string): string => cc[key] ?? fallback
+  const defaultSubmitLabel = component.parameters?.submitLabel?.en ?? 'Post'
   const names = {
     form: cls('form', 'sure-form'),
     table: cls('table', 'sure-table'),
@@ -775,6 +776,8 @@ export interface SplitLineEditorOptions {
   readOnly?: boolean
   addLabel?: string
   removeLabel?: string
+  /** Submit button label; defaults to the catalog component's submitLabel.en. */
+  submitLabel?: string
   onChange?: (lines: SplitLine[]) => void
   onSubmit?: (lines: SplitLine[]) => void
   onCancel?: () => void
@@ -1030,7 +1033,7 @@ export function renderSplitLineEditor(options: SplitLineEditorOptions = {}): HTM
   totalRow.appendChild(creditTotal)
   totalRow.appendChild(diffCell)
   footer.appendChild(totalRow)
-  const submit = h('button', { type: 'submit', class: SUBMIT_CLASS, disabled: !totals.balanced || readOnly }, 'Post')
+  const submit = h('button', { type: 'submit', class: SUBMIT_CLASS, disabled: !totals.balanced || readOnly }, options.submitLabel ?? ${JSON.stringify(defaultSubmitLabel)})
   const actions = h('div', { class: ACTIONS_CLASS })
   const refresh = (): void => {
     const next = splitTotals(lines, parseOptions)

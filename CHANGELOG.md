@@ -1,6 +1,14 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Changelog
 
+## 0.8.2
+
+- `split-line-editor` now emits a `--submitLabel` option (and defaults to the
+  catalog component's `submitLabel.en` instead of a hard-coded `Post`), so
+  consumers such as draft-saving forms can label their submit action honestly.
+
+
+
 All notable changes to this package are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
@@ -369,4 +377,3 @@ and was wrong in the browser.
 
 Republished 0.5.9, whose staged publish lapsed before approval (npm discards a
 staged package after seven days). The contents are identical.
-
