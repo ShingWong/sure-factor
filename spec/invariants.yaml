@@ -2,20 +2,20 @@ part: sure-factor
 spec_version: 1
 status: specified
 owner: sure-factor owner-agent
-version: 0.6.2
+version: 0.8.0
 license: MIT
-updated: "2026-11-30"
+updated: "2026-12-15"
 
 sure_ui:
-  tested: "0.3.8"
+  tested: "0.5.0"
   minimum: "0.3.6"
-  declared: ">=0.3.6 <0.4.0"
-  manifest: "0.3.8"
-  manifest_form: exact-pin
+  declared: ">=0.3.6 <0.6.0"
+  manifest: ">=0.3.6 <0.6.0"
+  manifest_form: range
   note: >
-    Only 0.3.8 is installed and exercised in this tree. 0.3.6 is the floor
-    because document and figure blocks ship from that release. No multi-version
-    CI matrix exists yet, so the range is declared, not proven.
+    0.5.0 is exercised locally in this tree; the manifest range admits the
+    published 0.4.0 while the contributed tree-table and num blocks require
+    0.5.0. No multi-version CI matrix exists yet.
 
 node:
   declared: ">=20"

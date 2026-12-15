@@ -41,15 +41,31 @@ const FILES = readdirSync(DIR).filter((f) => f.endsWith('.yaml'))
 
 /** cssClasses value → the sure-ui family whose block must style it, or null
     for catalog-private classes (`preview-panel*`, bare modifiers like
-    `active`) that no sure-ui family owns. */
+    `active`) that no sure-ui family owns. Hyphenated family names
+    (`sure-tree-table__*`) and shared-block aliases (`sure-panel` → regions,
+    `sure-row-actions` → composites) resolve against the known block list. */
 function familyOf(cssClass: string): string | null {
   const first = cssClass.split(/\s+/)[0]! // 'sure-markdown code' → 'sure-markdown'
-  let fam: string
-  if (first.startsWith('sure-')) fam = first.slice(5).split(/[-_]/)[0]!
-  else if (first.startsWith('btn-')) fam = 'buttons'
-  else if (first.startsWith('msg-')) fam = 'sessions' // msg-* lives in the sessions block
-  else return null
-  return fam === 'session' ? 'sessions' : fam // yaml says session-list; family is sessions
+  const alias: Array<[RegExp, string]> = [
+    [/^sure-tree-table(?:\b|__|--)/, 'tree-table'],
+    [/^sure-num(?:\b|__|--)/, 'num'],
+    [/^sure-(?:row-actions|toggle|nav__)/, 'composites'],
+    [/^visually-hidden$/, 'composites'],
+    [/^sure-(?:toolbar|filters|note|panel|help)(?:\b|__|--)/, 'regions'],
+    [/^sure-session(?:-|$)/, 'sessions'],
+  ]
+  for (const [pattern, fam] of alias) if (pattern.test(first)) return fam
+  if (first.startsWith('sure-')) {
+    const known = [...(COMPONENTS as readonly string[])]
+      .filter((fam) => first === `sure-${fam}` || first.startsWith(`sure-${fam}__`) || first.startsWith(`sure-${fam}--`) || first.startsWith(`sure-${fam}-`))
+      .sort((a, b) => b.length - a.length)
+    if (known[0]) return known[0]
+    const fam = first.slice(5).split(/[-_]/)[0]!
+    return fam === 'session' ? 'sessions' : fam
+  }
+  if (first.startsWith('btn-')) return 'buttons'
+  if (first.startsWith('msg-')) return 'sessions' // msg-* lives in the sessions block
+  return null
 }
 
 function loadComponents(): CatalogComponent[] {

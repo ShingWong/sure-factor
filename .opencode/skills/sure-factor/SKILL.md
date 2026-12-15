@@ -79,8 +79,10 @@ column a type, rename it to something the catalog recognises, or add a type to
 
 ## Read the catalog, do not dump it
 
-`loadAllTypesSync()` returns all 16 types — 7,532 tokens as JSON. The catalog is
-YAML on disk, one type per file, and one type is the unit you want.
+`loadAllTypesSync()` returns all 21 types — roughly 11k tokens as JSON. The
+catalog is YAML on disk, one type per file, and one type is the unit you want.
+Accounting types include `money-minor`, `iso-currency`, `account-code`,
+`fiscal-period` and `journal-ref`.
 
 ```bash
 cat node_modules/@shing.wong/sure-factor/catalog/types/email.yaml   # 2.3 KB

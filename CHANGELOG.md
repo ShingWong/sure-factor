@@ -3,6 +3,30 @@
 All notable changes to this package are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-15
+
+### Added — accounting types and contributed generic components
+
+- Added accounting catalog types: `money-minor` (signed integer minor units),
+  `iso-currency` (ISO 4217 code), `account-code`, `fiscal-period` and
+  `journal-ref`, each with match rules, tiered validation/sanitisation and
+  en/es/fr hints.
+- `generateClientComponent` accepts `componentDefinition` alongside
+  `generateForTier`, so generic entries hosted in `sure-store/components/` can
+  be generated without forking them into this catalog.
+- Added renderers for `tree-table` (hierarchical rows, toggles, numeric cells),
+  `split-line-editor` (balanced debit/credit grid) and `approval-banner`
+  (approve/reject actions), with server templates and composed sure-ui styles.
+- Upgraded the tested `@shing.wong/sure-ui` dependency to `^0.5.0` (adds the
+  shared safe DOM factory, `.sure-num` and `.sure-tree-table__*`).
+- A fixture alone no longer classifies an entry as a document part.
+
+### Security
+
+- The generated menu no longer assigns caller-supplied SVG through
+  `innerHTML`; it parses the SVG as XML, strips active content, and appends
+  the resulting node.
+
 ## [0.7.0] - 2026-12-06
 
 ### Added — additive `SchemaInfo.indexes`

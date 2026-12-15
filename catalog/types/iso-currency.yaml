@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: MIT
+name: iso-currency
+description: ISO 4217 three-letter alphabetic currency code (for example USD, EUR)
+match:
+  sql: column_name LIKE '%currency%' OR column_name LIKE '%ccy%' OR column_name LIKE '%iso_currency%'
+  regex: ^[A-Z]{3}$
+  maxLength: 3
+validation:
+  regex: ^[A-Z]{3}$
+  maxLength: 3
+  lookup: null
+sanitize:
+  input: [trim, uppercase, stripControl, normalize(NFKC), slice(0, 3)]
+  output: [htmlEscape]
+hints:
+  en:
+    placeholder: 'USD'
+    help: ISO 4217 three-letter currency code
+    error:
+      format: Must be a three-letter ISO 4217 currency code
+      required: Currency code is required
+  es:
+    placeholder: 'USD'
+    help: Código de moneda ISO 4217 de tres letras
+    error:
+      format: Debe ser un código de moneda ISO 4217 de tres letras
+      required: El código de moneda es obligatorio
+  fr:
+    placeholder: 'USD'
+    help: Code de devise ISO 4217 à trois lettres
+    error:
+      format: Doit être un code de devise ISO 4217 à trois lettres
+      required: Le code de devise est obligatoire
+tiers:
+  vibe:
+    validation: { regex: ^[A-Za-z]{3}$ }
+    sanitize: [trim, uppercase]
+    hints: { en: { placeholder: 'USD' } }
+  prototype:
+    validation: { regex: ^[A-Z]{3}$, maxLength: 3 }
+    sanitize: [trim, uppercase, stripControl, slice(0, 3)]
+    hints: { en: { placeholder: 'USD', help: 'ISO 4217 three-letter currency code' }, es: { placeholder: 'USD', help: 'Código de moneda ISO 4217 de tres letras' } }
+  production:
+    validation: { regex: ^[A-Z]{3}$, maxLength: 3, lookup: null }
+    sanitize: [trim, uppercase, stripControl, normalize(NFKC), slice(0, 3)]
+    hints: { en: { placeholder: 'USD', help: 'ISO 4217 three-letter currency code' }, es: { placeholder: 'USD', help: 'Código de moneda ISO 4217 de tres letras' }, fr: { placeholder: 'USD', help: 'Code de devise ISO 4217 à trois lettres' } }
+security:
+  encrypt: false
+  notes:
+    - 'Alphabetic ISO 4217 code; hosts validate it against their supported-currency and minor-unit table'
