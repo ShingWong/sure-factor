@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: MIT
+name: money-minor
+description: Signed integer amount in minor units (for example USD cents), never floating point
+match:
+  sql: column_name LIKE '%_minor%' AND data_type IN ('integer', 'bigint', 'smallint', 'int') OR column_name LIKE '%amount%' AND data_type IN ('integer', 'bigint', 'smallint', 'int') OR column_name LIKE '%debit%' AND data_type IN ('integer', 'bigint', 'smallint', 'int') OR column_name LIKE '%credit%' AND data_type IN ('integer', 'bigint', 'smallint', 'int') OR column_name LIKE '%balance%' AND data_type IN ('integer', 'bigint', 'smallint', 'int') OR column_name LIKE '%subtotal%' AND data_type IN ('integer', 'bigint', 'smallint', 'int') OR column_name LIKE '%total%' AND data_type IN ('integer', 'bigint', 'smallint', 'int') OR column_name LIKE '%price%' AND data_type IN ('integer', 'bigint', 'smallint', 'int') OR column_name LIKE '%cost%' AND data_type IN ('integer', 'bigint', 'smallint', 'int')
+  regex: ^-?\d{1,19}$
+  maxLength: 20
+validation:
+  regex: ^-?\d{1,19}$
+  maxLength: 20
+  lookup: null
+sanitize:
+  input: [trim, stripControl, normalize(NFKC), slice(0, 20)]
+  output: [htmlEscape]
+hints:
+  en:
+    placeholder: '0'
+    help: Amount in minor units (for example cents); signs are allowed
+    error:
+      format: Must be a signed integer amount in minor units
+      required: Amount is required
+  es:
+    placeholder: '0'
+    help: Importe en unidades menores (por ejemplo centavos); se permiten signos
+    error:
+      format: Debe ser un importe entero con signo en unidades menores
+      required: El importe es obligatorio
+  fr:
+    placeholder: '0'
+    help: Montant en unités mineures (par exemple centimes) ; les signes sont autorisés
+    error:
+      format: Doit être un montant entier signé en unités mineures
+      required: Le montant est obligatoire
+tiers:
+  vibe:
+    validation: { regex: ^-?\d+$ }
+    sanitize: [trim, stripControl]
+    hints: { en: { placeholder: '0' } }
+  prototype:
+    validation: { regex: ^-?\d{1,19}$, maxLength: 20 }
+    sanitize: [trim, stripControl, normalize(NFKC), slice(0, 20)]
+    hints: { en: { placeholder: '0', help: 'Amount in minor units (for example cents); signs are allowed' }, es: { placeholder: '0', help: 'Importe en unidades menores (por ejemplo centavos); se permiten signos' } }
+  production:
+    validation: { regex: ^-?\d{1,19}$, maxLength: 20, lookup: null }
+    sanitize: [trim, stripControl, normalize(NFKC), slice(0, 20)]
+    hints: { en: { placeholder: '0', help: 'Amount in minor units (for example cents); signs are allowed' }, es: { placeholder: '0', help: 'Importe en unidades menores (por ejemplo centavos); se permiten signos' }, fr: { placeholder: '0', help: 'Montant en unités mineures (par exemple centimes) ; les signes sont autorisés' } }
+security:
+  encrypt: false
+  notes:
+    - 'Use exact signed 64-bit integer minor units; never store or compute money in floating point'
+    - 'Format for display in the host (for example (1,234.56) for negative accounting values)'

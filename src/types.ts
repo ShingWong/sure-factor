@@ -92,6 +92,12 @@ export interface CatalogComponent {
   data?: ComponentData
   print?: ComponentPrint
   guards?: string[]
+  /**
+   * A synthetic example used by catalog verification. Document parts keep
+   * their guard-oriented fixture; generic catalog components (tree-table,
+   * split-line-editor, approval-banner) carry a fixture here too, without
+   * opting into the document-part family/data/print/guards contract.
+   */
   fixture?: ComponentFixture
 }
 

@@ -520,7 +520,7 @@ describe('generateClientComponent: menus are chrome, not tables', () => {
     expect(parsesAsModule(menu.module)).toEqual({ ok: true })
   })
 
-  it('renders an inline SVG icon so it follows the theme', () => {
+  it('renders an inline SVG icon so it follows the theme, without an HTML sink', () => {
     const menu = generateClientComponent(schema, {
       tier: 'prototype',
       component: 'horizontal-icon-menu',
@@ -528,7 +528,9 @@ describe('generateClientComponent: menus are chrome, not tables', () => {
     })
     // Emoji carry their own colour; an inline SVG inherits currentColor.
     expect(menu.module).toContain("startsWith('<svg')")
-    expect(menu.module).toContain('control.innerHTML = item.icon')
+    expect(menu.module).toContain('parseSvgIcon(item.icon!)')
+    expect(menu.module).toContain('control.appendChild(svg)')
+    expect(menu.module).not.toContain('.innerHTML')
     expect(menu.module).toContain("svg.setAttribute('width', '1.15em')")
   })
 

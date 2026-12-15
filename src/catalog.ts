@@ -57,13 +57,17 @@ const NON_REFERENCES = new Set([
   'ifpresent',
 ])
 
-/** True when an entry opts into the document-part extension. */
+/** True when an entry opts into the document-part extension.
+ *
+ * A `fixture` alone is a generic catalog component fixture (tree-table,
+ * split-line-editor, approval-banner, …), not a document part; report entries
+ * always declare at least one document semantic key (`family`, `data`, `print`,
+ * `guards`). */
 export function isDocumentPart(component: Partial<CatalogComponent>): boolean {
   return component.family !== undefined
     || component.data !== undefined
     || component.print !== undefined
     || component.guards !== undefined
-    || component.fixture !== undefined
 }
 
 interface ScopeError {

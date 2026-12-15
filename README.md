@@ -27,14 +27,14 @@ const output = generateForTier(schema, { tier: 'production', component: 'form' }
 | **Sanitization is an afterthought** | Declarative pipeline per type: `[trim, lowercase, normalize(NFKC), slice(0, 254)]`. Input and output pipelines are separate. |
 | **i18n is tedious** | Type hints include English, Spanish, and French placeholders, help text, and error messages. Generated forms are multi-language from day one. |
 | **Code quality varies by stage** | Three tiers: vibe (quick regex), prototype (full validation + 2-3 languages), production (lookup datasets + encryption + audit). |
-| **No standard type catalog** | 15 built-in types (email, zip5, icd10, ssn, phone, url, ...) with match rules, validation, sanitization, i18n, and security policies. |
+| **No standard type catalog** | 21 built-in types (email, zip5, icd10, money-minor, account-code, ...) with match rules, validation, sanitization, i18n, and security policies. |
 
 ### How it compares
 
 | | sure-factor | QuickDBD / dbdiagram | Prisma | Low-Code platforms |
 |---|---|---|---|---|
 | SQL schema → UI | ✅ Full pipeline | ❌ Diagram only | ⚠️ Schema only | ❌ Proprietary DSL |
-| Type catalog | ✅ 15 types, YAML-defined | ❌ | ⚠️ Native types only | ❌ |
+| Type catalog | ✅ 21 types, YAML-defined | ❌ | ⚠️ Native types only | ❌ |
 | Tiered generation | ✅ vibe / prototype / production | ❌ | ❌ | ❌ |
 | i18n built-in | ✅ en/es/fr per type | ❌ | ❌ | ❌ |
 | Sanitization pipeline | ✅ Declarative input + output steps | ❌ | ❌ | ❌ |
@@ -55,7 +55,7 @@ const output = generateForTier(schema, { tier: 'production', component: 'form' }
                          ▼
                     ┌──────────┐    ┌─────────────┐
                     │  match   │◀───│catalog/types │
-                    │ col→type │    │15 YAML defs  │
+                    │ col→type │    │21 YAML defs  │
                     └────┬─────┘    └─────────────┘
                          │ TypeMatchResult
                          ▼
@@ -152,7 +152,7 @@ convert(jsonString, 'json', 'md')     // JSON → Markdown
 
 ## Type Catalog
 
-15 built-in type definitions in `catalog/types/`:
+21 built-in type definitions in `catalog/types/`:
 
 | Type | Match patterns | Validation | Sanitization | Security |
 |------|---------------|------------|--------------|----------|
@@ -171,6 +171,11 @@ convert(jsonString, 'json', 'md')     // JSON → Markdown
 | `password` | `%password%`, `%pwd%` | 8+ chars, complexity | N/A (hash server-side) | Bcrypt |
 | `credit-card` | `%card%`, `%cc%` | Luhn check | stripNonDigits | Encrypt at rest |
 | `url` | `%url%`, `%website%` | URL regex | trim, lowercase | — |
+| `money-minor` | integer `%amount%`, `%debit%`, `%credit%`, `%balance%`, `%_minor%` | Signed 1-19 digit integer | trim, stripControl, normalize(NFKC), slice | Exact integer minor units, never float |
+| `iso-currency` | `%currency%`, `%ccy%` | `^[A-Z]{3}$` | trim, uppercase, stripControl, slice(3) | Host validates supported currencies |
+| `account-code` | `%account_code%`, `%acct_code%`, `%gl_account%`, `%ledger_account%` | `^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$` | trim, uppercase, stripControl, slice(32) | Host owns COA hierarchy rules |
+| `fiscal-period` | `%fiscal_period%`, `%period_code%`, `%period_key%`, `%fiscal_year%`, `%period%` | `YYYY`, `YYYY-Q1..Q4`, `YYYY-01..12` or `FY+YYYY` | trim, uppercase, stripControl, slice(7) | Period dates/close state live in host schema |
+| `journal-ref` | `%journal_ref%`, `%journal_entry%`, `%journal_no%`, `%entry_ref%`, `%voucher_no%` | `^[A-Za-z0-9][A-Za-z0-9._/-]{0,31}$` | trim, uppercase, stripControl, slice(32) | Uniqueness is a tenant/company constraint |
 
 ### Example type definition
 
@@ -222,6 +227,21 @@ security:
 | `data-table` | Read-only data table | toast | `.sure-table__*` |
 | `crud-resource` | Full CRUD with table + modal | inline, toast, statusBar, sidePanel | `.sure-crud__*` |
 | `search-filter` | Search with filter controls | inline, toast | `.sure-search__*` |
+
+### Contributed generic components (`componentDefinition`)
+
+Shared entries live in `sure-store/components/` and are passed through
+`componentDefinition` on both `generateForTier` and `generateClientComponent`:
+
+- `tree-table` — hierarchical ledger rows (`sure-tree-table__*`, `.sure-num`).
+- `split-line-editor` — balanced multi-line debit/credit grid with a
+  submit-disabled-until-balanced gate.
+- `approval-banner` — approval decision banner with approve/reject actions.
+
+Their generated markup is built with the DOM element factory in the client
+target (no HTML sinks); the server target composes the declared sure-ui blocks,
+including the opt-in `num` and `tree-table` families when sure-ui 0.5.0 is
+installed.
 
 ### One resource per generation
 

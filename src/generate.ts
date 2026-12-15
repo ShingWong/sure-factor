@@ -242,8 +242,155 @@ type ScopedField = { table: string; column: ColumnInfo; type: CatalogType }
  */
 function generateTemplate(component: CatalogComponent, fields: ScopedField[], options: GenerateOptions, tableName: string): string {
   if (isDocumentPart(component)) return generateDocumentTemplate(component, fields, tableName)
+  if (isTreeTableComponent(component)) return generateTreeTableTemplate(component, fields, tableName)
+  if (isSplitLineEditorComponent(component)) return generateSplitLineEditorTemplate(component, fields, tableName)
+  if (isApprovalBannerComponent(component)) return generateApprovalBannerTemplate(component, fields, tableName)
   if (isTableComponent(component)) return generateTableTemplate(component, fields, tableName)
   return generateFormTemplate(component, fields)
+}
+
+/** Generic catalog component archetypes contributed through sure-store/components. */
+function isTreeTableComponent(component: CatalogComponent): boolean {
+  const cc = component.cssClasses ?? {}
+  return component.name === 'tree-table'
+    || (typeof cc.node === 'string' && typeof cc.toggle === 'string')
+}
+
+function isSplitLineEditorComponent(component: CatalogComponent): boolean {
+  const cc = component.cssClasses ?? {}
+  return component.name === 'split-line-editor'
+    || (typeof cc.debit === 'string' && typeof cc.credit === 'string')
+}
+
+function isApprovalBannerComponent(component: CatalogComponent): boolean {
+  const cc = component.cssClasses ?? {}
+  return component.name === 'approval-banner'
+    || (typeof cc.approve === 'string' && typeof cc.reject === 'string')
+}
+
+function isNumericField(field: ScopedField): boolean {
+  return field.type.name === 'money-minor'
+    || ['debit', 'credit', 'amount', 'balance', 'subtotal', 'total'].includes(field.column.columnName.toLowerCase())
+}
+
+/** Hierarchical ledger rows: a tree node cell plus the remaining columns. */
+function generateTreeTableTemplate(component: CatalogComponent, fields: ScopedField[], tableName: string): string {
+  const cc = component.cssClasses ?? {}
+  const tableClass = htmlAttr(cc.form ?? cc.table ?? 'sure-tree-table')
+  const headerClass = htmlAttr(cc.header ?? cc.label ?? 'sure-tree-table__header')
+  const cellClass = htmlAttr(cc.cell ?? cc.field ?? 'sure-tree-table__cell')
+  const rowClass = htmlAttr(cc.row ?? 'sure-tree-table__row')
+  const nodeClass = htmlAttr(cc.node ?? 'sure-tree-table__node')
+  const toggleClass = htmlAttr(cc.toggle ?? 'sure-tree-table__toggle')
+  const chevronClass = htmlAttr(cc.chevron ?? 'sure-tree-table__chevron')
+  const labelClass = htmlAttr(cc.label ?? 'sure-tree-table__label')
+  const numClass = htmlAttr(cc.num ?? 'sure-num')
+  const emptyClass = htmlAttr(cc.empty ?? cc.error ?? 'sure-tree-table__empty')
+
+  const headers = fields.map(({ column, type }) =>
+    `      <th class="${headerClass}" scope="col">{{i18n &quot;types.${htmlAttr(type.name)}.label&quot;}}</th>`,
+  ).join('\n') || `      <!-- no catalog-matched columns for ${htmlAttr(tableName)} -->`
+  const firstKey = fields[0] ? safeHandlebarKey(fields[0].column.columnName) : 'label'
+  const cells = fields.map(({ column, type }, index) => {
+    const cls = `${cellClass}${isNumericField({ column, type, table: tableName }) ? ` ${numClass}` : ''}`
+    const key = safeHandlebarKey(column.columnName)
+    if (index === 0) {
+      return `        <td class="${cls}"><div class="${nodeClass}"><button type="button" class="${toggleClass}" aria-expanded="false" aria-label="Toggle"><span class="${chevronClass}" aria-hidden="true">&#9656;</span></button><span class="${labelClass}">{{this.${key}}}</span></div></td>`
+    }
+    return `        <td class="${cls}">{{this.${key}}}</td>`
+  }).join('\n') || `        <td class="${cellClass}">{{this.${safeHandlebarKey(firstKey)}}}</td>`
+
+  return `
+<table class="${tableClass}" data-resource="${htmlAttr(tableName)}" data-component="tree-table">
+  <thead>
+    <tr>
+${headers}
+    </tr>
+  </thead>
+  <tbody>
+    {{#each rows}}
+    <tr class="${rowClass}">
+${cells}
+    </tr>
+    {{else}}
+    <tr><td class="${emptyClass}" colspan="${fields.length || 1}" role="status">{{i18n &quot;components.${htmlAttr(component.name)}.emptyLabel&quot;}}</td></tr>
+    {{/each}}
+  </tbody>
+</table>
+`.trim()
+}
+
+/** Multi-line debit/credit grid with add/remove and balance action controls. */
+function generateSplitLineEditorTemplate(component: CatalogComponent, fields: ScopedField[], tableName: string): string {
+  const cc = component.cssClasses ?? {}
+  const formClass = htmlAttr(cc.form ?? 'sure-form')
+  const tableClass = htmlAttr(cc.table ?? 'sure-table')
+  const headerClass = htmlAttr(cc.header ?? 'sure-table__header')
+  const cellClass = htmlAttr(cc.cell ?? 'sure-table__cell')
+  const rowClass = htmlAttr(cc.row ?? 'sure-table__row')
+  const numClass = htmlAttr(cc.num ?? 'sure-num')
+  const actionsClass = htmlAttr(cc.actions ?? 'sure-row-actions')
+  const submitClass = htmlAttr(cc.submit ?? 'btn-primary')
+  const cancelClass = htmlAttr(cc.cancel ?? 'btn-secondary')
+  const errorClass = htmlAttr(cc.error ?? 'sure-table__error')
+
+  const names = fields.length > 0
+    ? fields.map(({ column }) => column.columnName)
+    : ['account_code', 'memo', 'debit', 'credit']
+  const headers = names.map((name) =>
+    `      <th class="${headerClass}${['debit', 'credit'].includes(name.toLowerCase()) ? ` ${numClass}` : ''}" scope="col">${htmlAttr(name.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()))}</th>`,
+  ).join('\n')
+  const cells = names.map((name) => {
+    const cls = `${cellClass}${['debit', 'credit'].includes(name.toLowerCase()) ? ` ${numClass}` : ''}`
+    return `        <td class="${cls}">{{this.${safeHandlebarKey(name)}}}</td>`
+  }).join('\n')
+
+  return `
+<form class="${formClass}" data-resource="${htmlAttr(tableName)}" data-component="split-line-editor" hx-post="/{{resource}}" hx-target="this" hx-swap="outerHTML" novalidate>
+  <table class="${tableClass}">
+    <thead>
+      <tr>
+${headers}
+      </tr>
+    </thead>
+    <tbody>
+      {{#each rows}}
+      <tr class="${rowClass}">
+${cells}
+      </tr>
+    {{else}}
+      <tr><td class="${errorClass}" colspan="${names.length}" role="status">{{i18n &quot;components.${htmlAttr(component.name)}.emptyLabel&quot;}}</td></tr>
+      {{/each}}
+    </tbody>
+  </table>
+  <div class="${actionsClass}">
+    <button type="submit" class="${submitClass}">{{i18n &quot;components.${htmlAttr(component.name)}.submitLabel&quot;}}</button>
+    <button type="button" class="${cancelClass}">{{i18n &quot;components.${htmlAttr(component.name)}.cancelLabel&quot;}}</button>
+  </div>
+</form>
+`.trim()
+}
+
+/** Approval decision banner: title, explanation and approve/reject actions. */
+function generateApprovalBannerTemplate(component: CatalogComponent, _fields: ScopedField[], tableName: string): string {
+  const cc = component.cssClasses ?? {}
+  const rootClass = htmlAttr(cc.root ?? 'sure-panel')
+  const titleClass = htmlAttr(cc.title ?? 'sure-form__title')
+  const messageClass = htmlAttr(cc.message ?? 'sure-note')
+  const actionsClass = htmlAttr(cc.actions ?? 'sure-row-actions')
+  const approveClass = htmlAttr(cc.approve ?? 'btn-primary')
+  const rejectClass = htmlAttr(cc.reject ?? 'btn-secondary')
+
+  return `
+<section class="${rootClass}" data-resource="${htmlAttr(tableName)}" data-component="approval-banner" role="region" aria-label="{{i18n &quot;components.${htmlAttr(component.name)}.title&quot;}}">
+  <h2 class="${titleClass}">{{i18n &quot;components.${htmlAttr(component.name)}.title&quot;}}</h2>
+  <p class="${messageClass}">{{i18n &quot;components.${htmlAttr(component.name)}.message&quot;}}</p>
+  <div class="${actionsClass}">
+    <button type="button" class="${approveClass}">{{i18n &quot;components.${htmlAttr(component.name)}.approveLabel&quot;}}</button>
+    <button type="button" class="${rejectClass}">{{i18n &quot;components.${htmlAttr(component.name)}.rejectLabel&quot;}}</button>
+  </div>
+</section>
+`.trim()
 }
 
 /** True when the catalog entry declares the BEM roles of a table. Mirrors the

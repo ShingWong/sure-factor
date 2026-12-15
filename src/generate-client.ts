@@ -24,6 +24,12 @@ export interface ClientGenerateOptions {
   component: string
   /** Component export name, e.g. `UserCreateForm`. */
   exportName: string
+  /**
+   * A caller-supplied catalog definition (for example a shared entry from
+   * sure-store/components). When absent, `component` is loaded from this
+   * package's built-in catalog.
+   */
+  componentDefinition?: CatalogComponent
 }
 
 export interface ClientFieldSpec {
@@ -285,6 +291,23 @@ function menuBadge(item: HTMLElement): string | null {
   return span?.textContent ?? null
 }
 
+/** Parse a caller-supplied inline SVG without an HTML sink. */
+function parseSvgIcon(source: string): Element | null {
+  if (!source.trim().startsWith('<svg')) return null
+  const doc = new DOMParser().parseFromString(source, 'image/svg+xml')
+  const root = doc.documentElement
+  if (!root || root.tagName.toLowerCase() !== 'svg') return null
+  for (const bad of Array.from(root.querySelectorAll('script, foreignObject'))) bad.remove()
+  for (const node of [root, ...Array.from(root.querySelectorAll('*'))]) {
+    for (const attr of Array.from(node.attributes)) {
+      if (/^on/i.test(attr.name) || /^\s*(?:javascript|data|vbscript):/i.test(attr.value)) {
+        node.removeAttribute(attr.name)
+      }
+    }
+  }
+  return document.importNode(root, true) as Element
+}
+
 export function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   attributes: Record<string, unknown> = {},
@@ -356,20 +379,25 @@ export function renderMenu(options: MenuOptions): HTMLElement {
     const iconIsSvg = typeof item.icon === 'string' && item.icon.trim().startsWith('<svg')
     const label = item.icon ?? item.label
     const control = item.href
-      ? h('a', attrs, label)
-      : h('button', attrs, label)
+      ? h('a', attrs)
+      : h('button', attrs)
     if (iconIsSvg) {
       // An inline SVG inherits the theme through currentColor — emoji do not,
-      // which is why a coloured glyph looks wrong in a business toolbar.
-      control.innerHTML = item.icon!
-      const svg = control.firstElementChild
+      // which is why a coloured glyph looks wrong in a business toolbar. Parse
+      // it as XML and strip active content instead of assigning innerHTML.
+      const svg = parseSvgIcon(item.icon!)
       if (svg) {
         svg.setAttribute('aria-hidden', 'true')
         svg.setAttribute('focusable', 'false')
         svg.setAttribute('width', '1.15em')
         svg.setAttribute('height', '1.15em')
         svg.setAttribute('style', 'display:block')
+        control.appendChild(svg)
+      } else {
+        control.textContent = item.label
       }
+    } else {
+      control.textContent = label
     }
     if (badgeText) {
       // aria-hidden: the count is in the item's accessible name, and reading
@@ -443,6 +471,496 @@ export function setMenuShortcut(root: ParentNode, id: string, shortcut: string |
 }
 
 export default renderMenu
+`
+}
+
+/** Generated standalone element factory shared by contributed generic controls. */
+const GENERATED_H_SOURCE = `type HChild = Node | string | number | boolean | null | undefined | HChild[]
+/** Minimal element factory. Children may be nodes, strings, numbers, or nested arrays. */
+export function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props?: Record<string, unknown> | null,
+  ...children: HChild[]
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag)
+  if (props) {
+    for (const [key, value] of Object.entries(props)) {
+      if (value === null || value === undefined || value === false) continue
+      if (key === 'class') el.className = String(value)
+      else if (key === 'text' || key === 'textContent') el.textContent = String(value)
+      else if (key === 'dataset' && value && typeof value === 'object') Object.assign(el.dataset, value as Record<string, string>)
+      else if (key.startsWith('on') && typeof value === 'function') el.addEventListener(key.slice(2).toLowerCase(), value as EventListener)
+      else if (key === 'style' && typeof value === 'object' && value !== null) Object.assign(el.style, value as Record<string, string>)
+      else if (key === 'value' && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) el.value = String(value)
+      else if (key === 'checked' && el instanceof HTMLInputElement) el.checked = Boolean(value)
+      else if (value === true) el.setAttribute(key, '')
+      else el.setAttribute(key, String(value))
+    }
+  }
+  const add = (child: HChild): void => {
+    if (child === null || child === undefined || typeof child === 'boolean' || child === '') return
+    if (Array.isArray(child)) { for (const c of child) add(c); return }
+    el.appendChild(typeof child === 'string' || typeof child === 'number' ? document.createTextNode(String(child)) : child)
+  }
+  for (const child of children) add(child)
+  return el
+}`
+
+/** Hierarchical tree table for chart-of-accounts style rows. */
+function renderTreeTableModule(component: CatalogComponent, fields: ClientFieldSpec[]): string {
+  const cc = component.cssClasses ?? {}
+  const cls = (key: string, fallback: string): string => cc[key] ?? fallback
+  const names = {
+    tree: cls('form', cls('table', 'sure-tree-table')),
+    header: cls('header', cls('label', 'sure-tree-table__header')),
+    cell: cls('cell', cls('field', 'sure-tree-table__cell')),
+    row: cls('row', 'sure-tree-table__row'),
+    group: cls('group', cls('rowGroup', 'sure-tree-table__row--group')),
+    node: cls('node', 'sure-tree-table__node'),
+    toggle: cls('toggle', 'sure-tree-table__toggle'),
+    chevron: cls('chevron', 'sure-tree-table__chevron'),
+    label: cls('label', 'sure-tree-table__label'),
+    meta: cls('meta', 'sure-tree-table__meta'),
+    empty: cls('empty', cls('error', 'sure-tree-table__empty')),
+    num: cls('num', 'sure-num'),
+  }
+  const columns = fields.map((f) => ({
+    name: f.name,
+    label: f.label,
+    numeric: f.type === 'money-minor' || /(?:amount|debit|credit|balance|total|subtotal|minor)/i.test(f.name),
+    emptyText: '\u2014',
+  }))
+  return `// Generated by sure-factor from catalog/${component.name}.yaml.
+// Component: ${component.name} — hierarchical table renderer, no framework.
+//
+// Rows carry an id and parentId; nesting depth is derived from the tree, and
+// toggle buttons expose aria-expanded with collapsed descendants hidden.
+
+export interface TreeTableColumn {
+  name: string
+  label: string
+  numeric?: boolean
+  emptyText?: string
+}
+
+export interface TreeTableRow {
+  id: string | number
+  parentId?: string | number | null
+  label?: string
+  [key: string]: unknown
+}
+
+export interface TreeTableOptions {
+  rows?: TreeTableRow[]
+  columns?: TreeTableColumn[]
+  idKey?: string
+  parentKey?: string
+  labelKey?: string
+  emptyText?: string
+  onRowClick?: (row: TreeTableRow) => void
+  onToggle?: (id: string, collapsed: boolean) => void
+}
+
+const TREE_CLASS = ${JSON.stringify(names.tree)}
+const TREE_HEADER = ${JSON.stringify(names.header)}
+const TREE_CELL = ${JSON.stringify(names.cell)}
+const TREE_ROW = ${JSON.stringify(names.row)}
+const TREE_ROW_GROUP = ${JSON.stringify(names.group)}
+const TREE_NODE = ${JSON.stringify(names.node)}
+const TREE_TOGGLE = ${JSON.stringify(names.toggle)}
+const TREE_CHEVRON = ${JSON.stringify(names.chevron)}
+const TREE_LABEL = ${JSON.stringify(names.label)}
+const TREE_EMPTY = ${JSON.stringify(names.empty)}
+const NUM_CLASS = ${JSON.stringify(names.num)}
+
+${GENERATED_H_SOURCE}
+
+function appendCell(td: HTMLElement, value: unknown, emptyText: string): void {
+  if (value === null || value === undefined || value === '') {
+    td.appendChild(document.createTextNode(emptyText))
+    return
+  }
+  if (typeof value === 'object' && 'nodeType' in (value as Node)) {
+    td.appendChild(value as Node)
+    return
+  }
+  td.appendChild(document.createTextNode(String(value)))
+}
+
+export function renderTreeTable(options: TreeTableOptions): HTMLElement {
+  const columns = options.columns ?? GENERATED_COLUMNS
+  const rows = options.rows ?? []
+  if (rows.length === 0) {
+    return h('p', { class: TREE_EMPTY, role: 'status' }, options.emptyText ?? 'No rows')
+  }
+  const idKey = options.idKey ?? 'id'
+  const parentKey = options.parentKey ?? 'parentId'
+  const labelKey = options.labelKey ?? 'label'
+  const entries = rows.map((row, index) => ({ row, id: String(row[idKey] ?? index) }))
+  const byId = new Map<string, TreeTableRow>()
+  for (const entry of entries) byId.set(entry.id, entry.row)
+  const byParent = new Map<string | null, Array<{ row: TreeTableRow; id: string }>>()
+  for (const entry of entries) {
+    const rawParent = entry.row[parentKey]
+    const parent = rawParent === null || rawParent === undefined || rawParent === '' || !byId.has(String(rawParent))
+      ? null
+      : String(rawParent)
+    const list = byParent.get(parent) ?? []
+    list.push(entry)
+    byParent.set(parent, list)
+  }
+  const ordered: Array<{ row: TreeTableRow; id: string; depth: number; hasChildren: boolean }> = []
+  const visited = new Set<string>()
+  const visit = (parent: string | null, depth: number): void => {
+    for (const entry of byParent.get(parent) ?? []) {
+      if (visited.has(entry.id)) continue
+      visited.add(entry.id)
+      const kids = byParent.get(entry.id) ?? []
+      ordered.push({ row: entry.row, id: entry.id, depth, hasChildren: kids.length > 0 })
+      visit(entry.id, depth + 1)
+    }
+  }
+  visit(null, 0)
+  for (const entry of entries) {
+    if (!visited.has(entry.id)) ordered.push({ row: entry.row, id: entry.id, depth: 0, hasChildren: false })
+  }
+  const parentOf = new Map<string, string>()
+  const stack: Array<{ id: string; depth: number }> = []
+  for (const item of ordered) {
+    while (stack.length > 0 && stack[stack.length - 1]!.depth >= item.depth) stack.pop()
+    const parent = stack[stack.length - 1]
+    if (parent) parentOf.set(item.id, parent.id)
+    stack.push({ id: item.id, depth: item.depth })
+  }
+  const collapsed = new Set<string>()
+  const rowElements = new Map<string, HTMLElement>()
+  const updateHidden = (): void => {
+    for (const item of ordered) {
+      let ancestor = parentOf.get(item.id)
+      let hidden = false
+      while (ancestor !== undefined) {
+        if (collapsed.has(ancestor)) { hidden = true; break }
+        ancestor = parentOf.get(ancestor)
+      }
+      const el = rowElements.get(item.id)
+      if (el) el.hidden = hidden
+    }
+  }
+  const firstColumn = columns[0] ?? { name: 'label', label: 'Label' }
+  const thead = h('thead', null, h('tr', null, ...columns.map((column) =>
+    h('th', { class: TREE_HEADER, scope: 'col' }, column.label),
+  )))
+  const tbody = h('tbody')
+  for (const item of ordered) {
+    const row = item.row
+    const rowEl = h('tr', {
+      class: TREE_ROW + (item.hasChildren ? ' ' + TREE_ROW_GROUP : ''),
+      onclick: options.onRowClick ? () => options.onRowClick?.(row) : undefined,
+    })
+    const firstCell = h('td', { class: TREE_CELL })
+    const node = h('div', {
+      class: TREE_NODE,
+      style: { paddingInlineStart: String(1 + item.depth * 1.25) + 'rem' },
+    })
+    if (item.hasChildren) {
+      const toggle = h('button', {
+        type: 'button',
+        class: TREE_TOGGLE,
+        'aria-expanded': 'true',
+        'aria-label': 'Toggle',
+        onclick: (event: Event) => {
+          event.stopPropagation()
+          const nowCollapsed = !collapsed.has(item.id)
+          if (nowCollapsed) collapsed.add(item.id)
+          else collapsed.delete(item.id)
+          toggle.setAttribute('aria-expanded', nowCollapsed ? 'false' : 'true')
+          updateHidden()
+          options.onToggle?.(item.id, nowCollapsed)
+        },
+      }, h('span', { class: TREE_CHEVRON, 'aria-hidden': 'true' }, '\\u25b8'))
+      node.appendChild(toggle)
+    } else {
+      node.appendChild(h('span', { class: TREE_TOGGLE, 'aria-hidden': 'true' }))
+    }
+    const labelRaw = row[labelKey] ?? row[firstColumn.name]
+    node.appendChild(h('span', { class: TREE_LABEL }, labelRaw === null || labelRaw === undefined ? '' : String(labelRaw)))
+    firstCell.appendChild(node)
+    rowEl.appendChild(firstCell)
+    for (const column of columns.slice(1)) {
+      const cell = h('td', { class: TREE_CELL + (column.numeric ? ' ' + NUM_CLASS : '') })
+      appendCell(cell, row[column.name], column.emptyText ?? '\\u2014')
+      rowEl.appendChild(cell)
+    }
+    rowElements.set(item.id, rowEl)
+    tbody.appendChild(rowEl)
+  }
+  return h('table', { class: TREE_CLASS }, thead, tbody)
+}
+
+/** The columns this module was generated for. */
+export const GENERATED_COLUMNS: TreeTableColumn[] = ${JSON.stringify(columns, null, 2)}
+
+export const GENERATED_FIELDS = ${JSON.stringify(fields, null, 2)}
+
+export const CSS_CLASSES = ${JSON.stringify({ ...cc }, null, 2)} as const
+
+export default renderTreeTable
+`
+}
+
+/** Multi-line balanced debit/credit grid editor. */
+function renderSplitLineEditorModule(component: CatalogComponent, fields: ClientFieldSpec[]): string {
+  const cc = component.cssClasses ?? {}
+  const cls = (key: string, fallback: string): string => cc[key] ?? fallback
+  const names = {
+    form: cls('form', 'sure-form'),
+    table: cls('table', 'sure-table'),
+    header: cls('header', 'sure-table__header'),
+    cell: cls('cell', 'sure-table__cell'),
+    row: cls('row', 'sure-table__row'),
+    total: cls('total', 'sure-table--total'),
+    num: cls('num', 'sure-num'),
+    actions: cls('actions', 'sure-row-actions'),
+    submit: cls('submit', 'btn-primary'),
+    cancel: cls('cancel', 'btn-secondary'),
+    error: cls('error', 'sure-table__error'),
+  }
+  return `// Generated by sure-factor from catalog/${component.name}.yaml.
+// Component: ${component.name} — balanced journal line editor, no framework.
+//
+// Each line has an account, memo, debit and credit. Totals are computed in
+// integer cents; submit is disabled while debits and credits differ.
+
+export interface SplitLine {
+  id?: string
+  accountCode: string
+  memo?: string
+  debit: string | number
+  credit: string | number
+}
+
+export interface SplitTotals {
+  debit: number
+  credit: number
+  difference: number
+  balanced: boolean
+}
+
+export interface SplitLineEditorOptions {
+  lines?: SplitLine[]
+  currency?: string
+  readOnly?: boolean
+  addLabel?: string
+  removeLabel?: string
+  onChange?: (lines: SplitLine[]) => void
+  onSubmit?: (lines: SplitLine[]) => void
+  onCancel?: () => void
+}
+
+const FORM_CLASS = ${JSON.stringify(names.form)}
+const TABLE_CLASS = ${JSON.stringify(names.table)}
+const HEADER_CLASS = ${JSON.stringify(names.header)}
+const CELL_CLASS = ${JSON.stringify(names.cell)}
+const ROW_CLASS = ${JSON.stringify(names.row)}
+const TOTAL_CLASS = ${JSON.stringify(names.total)}
+const NUM_CLASS = ${JSON.stringify(names.num)}
+const ACTIONS_CLASS = ${JSON.stringify(names.actions)}
+const SUBMIT_CLASS = ${JSON.stringify(names.submit)}
+const CANCEL_CLASS = ${JSON.stringify(names.cancel)}
+const ERROR_CLASS = ${JSON.stringify(names.error)}
+
+${GENERATED_H_SOURCE}
+
+function toCents(value: string | number | undefined): number {
+  if (typeof value === 'number') return Math.round((Number.isFinite(value) ? value : 0) * 100)
+  const text = String(value ?? '').trim().replace(/,/g, '')
+  if (text === '') return 0
+  const n = Number(text)
+  return Number.isFinite(n) ? Math.round(n * 100) : 0
+}
+
+export function splitTotals(lines: SplitLine[]): SplitTotals {
+  const debit = lines.reduce((sum, line) => sum + toCents(line.debit), 0)
+  const credit = lines.reduce((sum, line) => sum + toCents(line.credit), 0)
+  return { debit: debit / 100, credit: credit / 100, difference: (debit - credit) / 100, balanced: debit === credit }
+}
+
+export function isBalanced(lines: SplitLine[]): boolean {
+  return splitTotals(lines).balanced
+}
+
+export function renderSplitLineEditor(options: SplitLineEditorOptions = {}): HTMLElement {
+  const lines: SplitLine[] = (options.lines ?? [{ accountCode: '', memo: '', debit: 0, credit: 0 }]).map((line) => ({ ...line }))
+  const readOnly = options.readOnly === true
+  const form = h('form', { class: FORM_CLASS, 'aria-label': 'Journal lines', novalidate: true })
+  const table = h('table', { class: TABLE_CLASS })
+  const thead = h('thead', null, h('tr', null,
+    h('th', { class: HEADER_CLASS, scope: 'col' }, 'Account'),
+    h('th', { class: HEADER_CLASS, scope: 'col' }, 'Memo'),
+    h('th', { class: HEADER_CLASS + ' ' + NUM_CLASS, scope: 'col' }, 'Debit'),
+    h('th', { class: HEADER_CLASS + ' ' + NUM_CLASS, scope: 'col' }, 'Credit'),
+    h('th', { class: HEADER_CLASS, scope: 'col' }, ''),
+  ))
+  const tbody = h('tbody')
+  const totals = splitTotals(lines)
+  const footer = h('tfoot')
+  const totalRow = h('tr', { class: ROW_CLASS })
+  totalRow.appendChild(h('td', { class: CELL_CLASS + ' ' + TOTAL_CLASS, colspan: 2 }, 'Total'))
+  const debitTotal = h('td', { class: CELL_CLASS + ' ' + TOTAL_CLASS + ' ' + NUM_CLASS }, totals.debit.toFixed(2))
+  const creditTotal = h('td', { class: CELL_CLASS + ' ' + TOTAL_CLASS + ' ' + NUM_CLASS }, totals.credit.toFixed(2))
+  const diffCell = h('td', { class: CELL_CLASS + ' ' + TOTAL_CLASS + (totals.balanced ? ' ' + NUM_CLASS : ' ' + ERROR_CLASS) }, totals.balanced ? 'Balanced' : totals.difference.toFixed(2))
+  totalRow.appendChild(debitTotal)
+  totalRow.appendChild(creditTotal)
+  totalRow.appendChild(diffCell)
+  footer.appendChild(totalRow)
+  const submit = h('button', { type: 'submit', class: SUBMIT_CLASS, disabled: !totals.balanced || readOnly }, 'Post')
+  const actions = h('div', { class: ACTIONS_CLASS })
+  const refresh = (): void => {
+    const next = splitTotals(lines)
+    debitTotal.textContent = next.debit.toFixed(2)
+    creditTotal.textContent = next.credit.toFixed(2)
+    diffCell.textContent = next.balanced ? 'Balanced' : next.difference.toFixed(2)
+    diffCell.className = CELL_CLASS + ' ' + TOTAL_CLASS + (next.balanced ? ' ' + NUM_CLASS : ' ' + ERROR_CLASS)
+    submit.disabled = !next.balanced || readOnly
+    options.onChange?.(lines.map((line) => ({ ...line })))
+  }
+  const addButton = h('button', { type: 'button', class: CANCEL_CLASS, disabled: readOnly, onclick: () => {
+    lines.push({ accountCode: '', memo: '', debit: 0, credit: 0 })
+    renderRows()
+    refresh()
+  } }, options.addLabel ?? 'Add line')
+  const renderRows = (): void => {
+    tbody.replaceChildren()
+    lines.forEach((line, index) => {
+      const row = h('tr', { class: ROW_CLASS })
+      const input = (value: string, onInput: (next: string) => void, type = 'text'): HTMLInputElement =>
+        h('input', { type, value, disabled: readOnly, oninput: (event: Event) => {
+          onInput((event.target as HTMLInputElement).value)
+          refresh()
+        } })
+      const accountCell = h('td', { class: CELL_CLASS }, input(line.accountCode, (v) => { line.accountCode = v }))
+      const memoCell = h('td', { class: CELL_CLASS }, input(line.memo ?? '', (v) => { line.memo = v }))
+      const debitCell = h('td', { class: CELL_CLASS + ' ' + NUM_CLASS }, input(String(line.debit ?? ''), (v) => { line.debit = v }, 'text'))
+      const creditCell = h('td', { class: CELL_CLASS + ' ' + NUM_CLASS }, input(String(line.credit ?? ''), (v) => { line.credit = v }, 'text'))
+      const remove = h('button', { type: 'button', class: CANCEL_CLASS, disabled: readOnly || lines.length <= 1, onclick: () => {
+        lines.splice(index, 1)
+        renderRows()
+        refresh()
+      } }, options.removeLabel ?? 'Remove')
+      row.appendChild(accountCell)
+      row.appendChild(memoCell)
+      row.appendChild(debitCell)
+      row.appendChild(creditCell)
+      row.appendChild(h('td', { class: CELL_CLASS }, remove))
+      tbody.appendChild(row)
+    })
+  }
+  renderRows()
+  table.appendChild(thead)
+  table.appendChild(tbody)
+  table.appendChild(footer)
+  form.appendChild(table)
+  actions.appendChild(addButton)
+  actions.appendChild(submit)
+  if (options.onCancel) {
+    actions.appendChild(h('button', { type: 'button', class: CANCEL_CLASS, disabled: readOnly, onclick: () => options.onCancel?.() }, 'Cancel'))
+  }
+  form.appendChild(actions)
+  form.addEventListener('submit', (event) => {
+    event.preventDefault()
+    const next = splitTotals(lines)
+    if (!next.balanced || readOnly) return
+    options.onSubmit?.(lines.map((line) => ({ ...line })))
+  })
+  return form
+}
+
+export const GENERATED_FIELDS = ${JSON.stringify(fields, null, 2)}
+
+export const CSS_CLASSES = ${JSON.stringify({ ...cc }, null, 2)} as const
+
+export default renderSplitLineEditor
+`
+}
+
+/** Approval decision banner with title, explanation and actions. */
+function renderApprovalBannerModule(component: CatalogComponent): string {
+  const cc = component.cssClasses ?? {}
+  const cls = (key: string, fallback: string): string => cc[key] ?? fallback
+  const names = {
+    root: cls('root', 'sure-panel'),
+    title: cls('title', 'sure-form__title'),
+    message: cls('message', 'sure-note'),
+    actions: cls('actions', 'sure-row-actions'),
+    approve: cls('approve', 'btn-primary'),
+    reject: cls('reject', 'btn-secondary'),
+    action: cls('action', cls('reject', 'btn-secondary')),
+  }
+  return `// Generated by sure-factor from catalog/${component.name}.yaml.
+// Component: ${component.name} — approval banner, no framework, no dependencies.
+
+export interface ApprovalAction {
+  id: string
+  label: string
+  kind?: 'approve' | 'reject' | 'neutral'
+  disabled?: boolean
+  onClick?: () => void
+}
+
+export interface ApprovalBannerOptions {
+  title: string
+  message?: string
+  status?: 'pending' | 'approved' | 'rejected' | string
+  requester?: string
+  actions?: ApprovalAction[]
+  onAction?: (id: string) => void
+}
+
+const ROOT_CLASS = ${JSON.stringify(names.root)}
+const TITLE_CLASS = ${JSON.stringify(names.title)}
+const MESSAGE_CLASS = ${JSON.stringify(names.message)}
+const ACTIONS_CLASS = ${JSON.stringify(names.actions)}
+const APPROVE_CLASS = ${JSON.stringify(names.approve)}
+const REJECT_CLASS = ${JSON.stringify(names.reject)}
+const ACTION_CLASS = ${JSON.stringify(names.action)}
+
+${GENERATED_H_SOURCE}
+
+export function renderApprovalBanner(options: ApprovalBannerOptions): HTMLElement {
+  const root = h('section', {
+    class: ROOT_CLASS,
+    role: 'region',
+    'aria-label': options.title,
+    'data-status': options.status ?? 'pending',
+  })
+  root.appendChild(h('h2', { class: TITLE_CLASS }, options.title))
+  if (options.message) root.appendChild(h('p', { class: MESSAGE_CLASS }, options.message))
+  if (options.requester) root.appendChild(h('p', { class: MESSAGE_CLASS, 'data-role': 'requester' }, options.requester))
+  const actions: ApprovalAction[] = options.actions ?? [
+    { id: 'approve', label: 'Approve', kind: 'approve' },
+    { id: 'reject', label: 'Reject', kind: 'reject' },
+  ]
+  const bar = h('div', { class: ACTIONS_CLASS })
+  for (const action of actions) {
+    const kind = action.kind ?? (action.id === 'reject' ? 'reject' : 'approve')
+    const buttonClass = kind === 'approve' ? APPROVE_CLASS : kind === 'reject' ? REJECT_CLASS : ACTION_CLASS
+    bar.appendChild(h('button', {
+      type: 'button',
+      class: buttonClass,
+      disabled: action.disabled === true,
+      onclick: () => {
+        action.onClick?.()
+        options.onAction?.(action.id)
+      },
+    }, action.label))
+  }
+  root.appendChild(bar)
+  return root
+}
+
+export const CSS_CLASSES = ${JSON.stringify({ ...cc }, null, 2)} as const
+
+export default renderApprovalBanner
 `
 }
 
@@ -1029,11 +1547,29 @@ export default renderTable
 `
 }
 
+function isTreeTableDefinition(component: CatalogComponent): boolean {
+  const cc = component.cssClasses ?? {}
+  return component.name === 'tree-table'
+    || (typeof cc.node === 'string' && typeof cc.toggle === 'string')
+}
+
+function isSplitLineEditorDefinition(component: CatalogComponent): boolean {
+  const cc = component.cssClasses ?? {}
+  return component.name === 'split-line-editor'
+    || (typeof cc.debit === 'string' && typeof cc.credit === 'string')
+}
+
+function isApprovalBannerDefinition(component: CatalogComponent): boolean {
+  const cc = component.cssClasses ?? {}
+  return component.name === 'approval-banner'
+    || (typeof cc.approve === 'string' && typeof cc.reject === 'string')
+}
+
 export function generateClientComponent(
   schema: SchemaInfo,
   options: ClientGenerateOptions,
 ): ClientComponentOutput {
-  const component = loadComponent(options.component)
+  const component = options.componentDefinition ?? loadComponent(options.component)
   if (!component) {
     throw new Error(`Component "${options.component}" not found in catalog`)
   }
@@ -1044,9 +1580,18 @@ export function generateClientComponent(
     return { module, fields: [], cssClasses: { ...(component.cssClasses ?? {}) } }
   }
   const fields = buildClientFields(schema, options, component)
-  const module = isTableComponent(component)
-    ? renderTableModule(component, fields)
-    : renderModule(component, fields, options)
+  let module: string
+  if (isTreeTableDefinition(component)) {
+    module = renderTreeTableModule(component, fields)
+  } else if (isSplitLineEditorDefinition(component)) {
+    module = renderSplitLineEditorModule(component, fields)
+  } else if (isApprovalBannerDefinition(component)) {
+    module = renderApprovalBannerModule(component)
+  } else {
+    module = isTableComponent(component)
+      ? renderTableModule(component, fields)
+      : renderModule(component, fields, options)
+  }
   return {
     module,
     fields,
