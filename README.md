@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # sure-factor
 
 **Database schema → production-grade UI components.** A code generation framework that introspects SQL schemas, matches columns to a typed catalog, and generates validated, sanitized, internationalized form UIs at three tiers — vibe, prototype, and production.
@@ -235,7 +236,11 @@ Shared entries live in `sure-store/components/` and are passed through
 
 - `tree-table` — hierarchical ledger rows (`sure-tree-table__*`, `.sure-num`).
 - `split-line-editor` — balanced multi-line debit/credit grid with a
-  submit-disabled-until-balanced gate.
+  submit-disabled-until-balanced gate. Amounts are parsed as exact decimal
+  strings into `BigInt` minor units (no floating point); `currency` selects
+  ISO 4217 decimals (`decimals` and the GnuCash commodity `scu` factor
+  override), and malformed or over-precision input fails closed instead of
+  rounding.
 - `approval-banner` — approval decision banner with approve/reject actions.
 
 Their generated markup is built with the DOM element factory in the client
@@ -501,8 +506,8 @@ git clone git@github.com:ShingWong/sure-factor.git
 cd sure-factor
 npm install
 npm run build
-npm test                 # 378 tests (374 unit + 4 Playwright render)
-npm run test:unit        # 374, no browser required
+npm test                 # 456 tests (432 unit + 24 Playwright)
+npm run test:unit        # 432, no browser required
 npm run test:e2e         # 4, needs `npx playwright install chromium`
 npm run lint             # tsc --noEmit, includes test files
 npm run verify           # lint + build + test + export check (what CI runs)

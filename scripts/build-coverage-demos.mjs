@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: MIT
 /** Generate one standalone browser demo per built-in catalog component.
  *
  * Each demo is the *real* generated client module (transpiled from TypeScript
@@ -69,6 +70,7 @@ for (const name of names) {
   // Inline the compiled module: Chromium refuses ES-module imports over file://,
   // and the demos must open without a dev server.
   writeFileSync(join(OUT, `${name}.html`), `<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
 <html lang="en">
 <head><meta charset="utf-8"><title>${name} — sure-factor demo</title></head>
 <body>
@@ -85,6 +87,7 @@ ${bootFor(kind)}
 }
 
 writeFileSync(join(OUT, 'index.html'), `<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
 <html lang="en">
 <head><meta charset="utf-8"><title>sure-factor component demos</title></head>
 <body><h1>Component demos</h1><ul>${links.join('\n')}</ul></body>

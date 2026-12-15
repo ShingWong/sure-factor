@@ -1,7 +1,31 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Changelog
 
 All notable changes to this package are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.8.1] - 2026-12-15
+
+### Fixed
+
+- **`split-line-editor` uses exact decimal arithmetic.** The generated client
+  now parses amounts as decimal strings into exact `BigInt` minor units instead
+  of IEEE-754 `Math.round(Number(text) * 100)`. `1.005` parses exactly at three
+  decimals (so `1.005 + 1.005 = 2.01` balances), sums above
+  `Number.MAX_SAFE_INTEGER` stay exact, 3-decimal currencies (`KWD`/`BHD`) no
+  longer show false balance, and malformed or over-precision input fails
+  closed (submit stays disabled, `splitTotals` reports `valid: false` with
+  deterministic `errors`) instead of rounding or becoming zero. Currency
+  minor units come from ISO 4217 (`decimals`/`scu` override), and the module
+  exports `parseDecimalToMinor`, `formatMinor`, `decimalsForCurrency` and
+  `resolveDecimals`. `SplitTotals` carries exact `*Minor` `BigInt` totals,
+  fixed-scale decimal strings, `valid` and `errors`.
+- **Auth screens are forms, not tables.** `auth-login`, `auth-register` and
+  `auth-reset-password` declare a `header` CSS class, which the table heuristic
+  treated as a table role. Both the client and server targets now require a
+  `row` or `cell` class to classify a component as a table, so auth entries
+  generate the form renderer/template while `data-table` remains a table.
+- Generated client modules now carry an `SPDX-License-Identifier: MIT` header.
 
 ## [0.8.0] - 2026-12-15
 

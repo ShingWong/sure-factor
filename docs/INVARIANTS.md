@@ -1,7 +1,8 @@
+<!-- SPDX-License-Identifier: MIT -->
 # sure-factor — invariant spec
 
 > Status: specified
-> Owner: sure-factor owner-agent · Version: 0.8.0 · License: MIT
+> Owner: sure-factor owner-agent · Version: 0.8.1 · License: MIT
 > Depends on: `@shing.wong/sure-ui` `>=0.3.6 <0.6.0` (tested 0.5.0), Node `>=20`,
 > `express`, `zod` and `sure-state` (consumer-provided by generated artifacts),
 > `pg` and `prettier` (runtime dependencies of this package)
@@ -68,7 +69,7 @@ this spec when it has an invariant ID and a named failure mode.
 | `convert` / `toYaml` / `toJson` / `fromJson` / `toXml` / `fromXml` / `toMarkdown` | 0.6.x | text formats | catalog export, docs |
 | `formatGeneratedOutput` / `formatGeneratedStoreOutput` | 0.6.x | formatted generated output | publishing pipeline |
 | Catalog YAML schema (including document-part keys) | 0.8 | `CatalogType`, `CatalogComponent` | sure-store report entries |
-| Package subpath exports | 0.8.0 | 8 subpaths (`root`, `introspect`, `generate`, `generate-store`, `sanitize`, `serialize`, `format`, `generate-client`) | npm consumers |
+| Package subpath exports | 0.8.1 | 8 subpaths (`root`, `introspect`, `generate`, `generate-store`, `sanitize`, `serialize`, `format`, `generate-client`) | npm consumers |
 | Generated artifact header | target 1 | `@sure-factor` JSON comment | consumers, CI, audits |
 
 ### Error taxonomy
@@ -625,3 +626,4 @@ test target. None of that exists today, so this spec does not use `hardened`.
 |---|---|---|
 | 2026-11-30 | Initial invariant spec: 16 invariants, 16 open items, sure-ui range recorded, conformance gaps identified. | 0.6.2 |
 | 2026-12-15 | Add five accounting catalog types (`money-minor`, `iso-currency`, `account-code`, `fiscal-period`, `journal-ref`), accept `componentDefinition` on the client target, render contributed `tree-table`/`split-line-editor`/`approval-banner`, and remove the generated menu HTML sink. | 0.8.0 |
+| 2026-12-15 | Fix `split-line-editor` exact decimal parsing (`BigInt` minor units, fail-closed malformed/over-precision input, ISO 4217/SCU scale) and auth-screen table misclassification; release 0.8.1. | 0.8.1 |
