@@ -240,7 +240,10 @@ Shared entries live in `sure-store/components/` and are passed through
   strings into `BigInt` minor units (no floating point); `currency` selects
   ISO 4217 decimals (`decimals` and the GnuCash commodity `scu` factor
   override), and malformed or over-precision input fails closed instead of
-  rounding.
+  rounding. Pass `allowRationals: true` to `splitTotals` or
+  `renderSplitLineEditor` to sum exact `"num/denom"` fractions (for example
+  thirds) as reduced `BigInt` rationals and round only the displayed totals;
+  the default stays decimal-only and rejects `/`.
 - `approval-banner` — approval decision banner with approve/reject actions.
 
 Their generated markup is built with the DOM element factory in the client
@@ -506,9 +509,9 @@ git clone git@github.com:ShingWong/sure-factor.git
 cd sure-factor
 npm install
 npm run build
-npm test                 # 456 tests (432 unit + 24 Playwright)
-npm run test:unit        # 432, no browser required
-npm run test:e2e         # 4, needs `npx playwright install chromium`
+npm test                 # 460 tests (435 unit + 25 Playwright)
+npm run test:unit        # 435, no browser required
+npm run test:e2e         # 25, needs `npx playwright install chromium`
 npm run lint             # tsc --noEmit, includes test files
 npm run verify           # lint + build + test + export check (what CI runs)
 ```

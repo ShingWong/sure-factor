@@ -3,9 +3,9 @@ part: sure-factor
 spec_version: 1
 status: specified
 owner: sure-factor owner-agent
-version: 0.8.1
+version: 0.8.3
 license: MIT
-updated: "2026-12-15"
+updated: "2026-12-17"
 
 sure_ui:
   tested: "0.5.0"
@@ -276,9 +276,9 @@ invariants:
       on sure-factor at runtime. It MUST run in a browser with only DOM globals
       and MUST NOT mutate global state except through returned elements and
       caller callbacks. All generated text MUST enter the DOM through
-      textContent or createTextNode. innerHTML is permitted only for a caller-
-      supplied icon after the caller contract declares it trusted, or for
-      generated constants.
+      textContent or createTextNode. Caller-supplied icons MUST be parsed as
+      XML through the explicit SVG allowlist; no generated text or icon may
+      reach an innerHTML sink.
     type: contract
     enforcement:
       - kind: test
@@ -745,7 +745,7 @@ open_items:
 
   - id: OPEN-SURE-FACTOR-016
     question: >
-      Review the trust boundary for renderMenu's caller-supplied icon, which is
-      assigned through innerHTML after only a startsWith('<svg') check.
+      Resolved in 0.8.3: renderMenu parses caller-supplied icons as XML through
+      an explicit SVG namespace/tag/attribute allowlist, with no innerHTML sink.
     owner: sure-factor owner
-    due: 2026-12-15
+    due: 2026-12-17

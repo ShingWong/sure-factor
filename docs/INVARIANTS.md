@@ -2,7 +2,7 @@
 # sure-factor — invariant spec
 
 > Status: specified
-> Owner: sure-factor owner-agent · Version: 0.8.1 · License: MIT
+> Owner: sure-factor owner-agent · Version: 0.8.3 · License: MIT
 > Depends on: `@shing.wong/sure-ui` `>=0.3.6 <0.6.0` (tested 0.5.0), Node `>=20`,
 > `express`, `zod` and `sure-state` (consumer-provided by generated artifacts),
 > `pg` and `prettier` (runtime dependencies of this package)
@@ -69,7 +69,7 @@ this spec when it has an invariant ID and a named failure mode.
 | `convert` / `toYaml` / `toJson` / `fromJson` / `toXml` / `fromXml` / `toMarkdown` | 0.6.x | text formats | catalog export, docs |
 | `formatGeneratedOutput` / `formatGeneratedStoreOutput` | 0.6.x | formatted generated output | publishing pipeline |
 | Catalog YAML schema (including document-part keys) | 0.8 | `CatalogType`, `CatalogComponent` | sure-store report entries |
-| Package subpath exports | 0.8.1 | 8 subpaths (`root`, `introspect`, `generate`, `generate-store`, `sanitize`, `serialize`, `format`, `generate-client`) | npm consumers |
+| Package subpath exports | 0.8.3 | 8 subpaths (`root`, `introspect`, `generate`, `generate-store`, `sanitize`, `serialize`, `format`, `generate-client`) | npm consumers |
 | Generated artifact header | target 1 | `@sure-factor` JSON comment | consumers, CI, audits |
 
 ### Error taxonomy
@@ -465,7 +465,7 @@ embed a timestamp, pid, hostname or random id.
 | Sensitive type without a safe sink | `SENSITIVE_SINK_UNSAFE` | raw value returned |
 | Over quota/slow DB | `pg` timeout surfaces through `POSTGRES_CONNECTION` | same |
 | Malformed generator input (e.g. a column name with `'`) | escaped per sink; never break out of a JS string | `generateRoutes` interpolates `tableName` raw |
-| Caller-supplied `renderMenu` icon | caller contract says trusted; otherwise sanitize | `innerHTML` after `startsWith('<svg')` only |
+| Caller-supplied `renderMenu` icon | parse as XML and apply the explicit SVG namespace/tag/attribute allowlist; never use an HTML sink | explicit allowlist strips unsafe elements and attributes |
 
 No fallback that violates an invariant is allowed. A warning is not a failure
 mode for a security or correctness property.
@@ -487,9 +487,11 @@ entities). No real PII or secrets are committed.
   Column names reach HTML through `htmlAttr`, JSON through `JSON.stringify`, and
   the client through `textContent`. `tableName` currently reaches a generated JS
   string literal unescaped in `generateRoutes`; fix it (SF-004).
-- `renderMenu` trusts a caller-supplied `icon` and assigns it via `innerHTML`
-  after only checking `startsWith('<svg')`. The caller must pass trusted SVG;
-  the generated module does not sanitize it (OPEN-SURE-FACTOR-016).
+- `renderMenu` parses a caller-supplied `icon` as XML and applies an explicit
+  SVG namespace/tag/attribute allowlist before importing the node, with no
+  HTML sink. It preserves safe geometry elements and strips active or
+  unexpected elements, `id`, `style`, `href`, `xlink:href`, `on*` and
+  dangerous values.
 - Rich text output uses a tag/attribute allowlist; `script`, `style`, `img`,
   `form` and every `on*` handler are dropped. URL schemes `javascript:`,
   `data:` and `vbscript:` are dropped. Footer/markdown links use a scheme
@@ -618,7 +620,7 @@ test target. None of that exists today, so this spec does not use `hardened`.
 | `OPEN-SURE-FACTOR-013` | Implement or refuse sensitive-type encryption/hashing; stop returning password/SSN/EIN/card values. | sure-factor owner | 2026-12-15 |
 | `OPEN-SURE-FACTOR-014` | Introduce stable error codes for every failure path. | sure-factor owner | 2027-01-15 |
 | `OPEN-SURE-FACTOR-015` | Benchmark and enforce the section 6 bounds. | sure-factor owner | 2027-01-15 |
-| `OPEN-SURE-FACTOR-016` | Review `renderMenu`'s `innerHTML` trust boundary for caller-supplied icons. | sure-factor owner | 2026-12-15 |
+| `OPEN-SURE-FACTOR-016` | Resolved in 0.8.3: `renderMenu` parses caller-supplied icons as XML through an explicit SVG namespace/tag/attribute allowlist with no `innerHTML` sink. | sure-factor owner | 2026-12-17 |
 
 ## 12. Change log
 
@@ -627,3 +629,4 @@ test target. None of that exists today, so this spec does not use `hardened`.
 | 2026-11-30 | Initial invariant spec: 16 invariants, 16 open items, sure-ui range recorded, conformance gaps identified. | 0.6.2 |
 | 2026-12-15 | Add five accounting catalog types (`money-minor`, `iso-currency`, `account-code`, `fiscal-period`, `journal-ref`), accept `componentDefinition` on the client target, render contributed `tree-table`/`split-line-editor`/`approval-banner`, and remove the generated menu HTML sink. | 0.8.0 |
 | 2026-12-15 | Fix `split-line-editor` exact decimal parsing (`BigInt` minor units, fail-closed malformed/over-precision input, ISO 4217/SCU scale) and auth-screen table misclassification; release 0.8.1. | 0.8.1 |
+| 2026-12-17 | Harden generated menu inline SVG icons with an explicit namespace/tag/attribute allowlist and escaped scheme regex; add opt-in exact rational fraction support to `split-line-editor`; release 0.8.3. | 0.8.3 |
