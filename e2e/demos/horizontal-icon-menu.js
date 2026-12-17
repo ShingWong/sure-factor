@@ -38,19 +38,47 @@ function menuBadge(item) {
     const span = Array.from(item.children).find((child) => child.classList.contains("sure-menu__badge"));
     return span?.textContent ?? null;
 }
-/** Parse a caller-supplied inline SVG without an HTML sink. */
+/** Parse a caller-supplied inline SVG through an explicit allowlist, without an HTML sink. */
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const SVG_ALLOWED_TAGS = new Set(['svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'title', 'desc']);
+const SVG_ALLOWED_ATTRIBUTES = new Set([
+    'viewBox', 'preserveAspectRatio', 'width', 'height',
+    'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'd', 'points', 'transform',
+    'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-linecap',
+    'stroke-linejoin', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-miterlimit',
+    'stroke-opacity', 'opacity', 'color', 'clip-rule', 'role', 'aria-hidden', 'aria-label',
+]);
+function isUnsafeSvgAttributeValue(value) {
+    const withoutControls = value.replace(/[\u0000-\u001f\u007f-\u009f]+/g, '');
+    if (/^\s*(?:javascript|data|vbscript):/i.test(withoutControls))
+        return true;
+    const compact = withoutControls.replace(/\s+/g, '').toLowerCase();
+    return (compact.includes('javascript:') ||
+        compact.includes('data:') ||
+        compact.includes('vbscript:') ||
+        compact.includes('url(') ||
+        compact.includes('expression(') ||
+        compact.includes('@import') ||
+        compact.includes('..') ||
+        compact.includes('%2e%2e'));
+}
 function parseSvgIcon(source) {
     if (!source.trim().startsWith('<svg'))
         return null;
     const doc = new DOMParser().parseFromString(source, 'image/svg+xml');
     const root = doc.documentElement;
-    if (!root || root.tagName.toLowerCase() !== 'svg')
+    if (!root || root.namespaceURI !== SVG_NAMESPACE || root.localName !== 'svg')
         return null;
-    for (const bad of Array.from(root.querySelectorAll('script, foreignObject')))
-        bad.remove();
+    for (const node of Array.from(root.querySelectorAll('*'))) {
+        if (node.namespaceURI !== SVG_NAMESPACE || !SVG_ALLOWED_TAGS.has(node.localName)) {
+            node.remove();
+        }
+    }
     for (const node of [root, ...Array.from(root.querySelectorAll('*'))]) {
+        if (node.namespaceURI !== SVG_NAMESPACE || !SVG_ALLOWED_TAGS.has(node.localName))
+            continue;
         for (const attr of Array.from(node.attributes)) {
-            if (/^on/i.test(attr.name) || /^s*(?:javascript|data|vbscript):/i.test(attr.value)) {
+            if (!SVG_ALLOWED_ATTRIBUTES.has(attr.name) || isUnsafeSvgAttributeValue(attr.value)) {
                 node.removeAttribute(attr.name);
             }
         }

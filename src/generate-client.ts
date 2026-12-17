@@ -293,16 +293,45 @@ function menuBadge(item: HTMLElement): string | null {
   return span?.textContent ?? null
 }
 
-/** Parse a caller-supplied inline SVG without an HTML sink. */
+/** Parse a caller-supplied inline SVG through an explicit allowlist, without an HTML sink. */
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
+const SVG_ALLOWED_TAGS = new Set(['svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'title', 'desc'])
+const SVG_ALLOWED_ATTRIBUTES = new Set([
+  'viewBox', 'preserveAspectRatio', 'width', 'height',
+  'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'd', 'points', 'transform',
+  'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-linecap',
+  'stroke-linejoin', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-miterlimit',
+  'stroke-opacity', 'opacity', 'color', 'clip-rule', 'role', 'aria-hidden', 'aria-label',
+])
+function isUnsafeSvgAttributeValue(value: string): boolean {
+  const withoutControls = value.replace(/[\\u0000-\\u001f\\u007f-\\u009f]+/g, '')
+  if (/^\\s*(?:javascript|data|vbscript):/i.test(withoutControls)) return true
+  const compact = withoutControls.replace(/\\s+/g, '').toLowerCase()
+  return (
+    compact.includes('javascript:') ||
+    compact.includes('data:') ||
+    compact.includes('vbscript:') ||
+    compact.includes('url(') ||
+    compact.includes('expression(') ||
+    compact.includes('@import') ||
+    compact.includes('..') ||
+    compact.includes('%2e%2e')
+  )
+}
 function parseSvgIcon(source: string): Element | null {
   if (!source.trim().startsWith('<svg')) return null
   const doc = new DOMParser().parseFromString(source, 'image/svg+xml')
   const root = doc.documentElement
-  if (!root || root.tagName.toLowerCase() !== 'svg') return null
-  for (const bad of Array.from(root.querySelectorAll('script, foreignObject'))) bad.remove()
+  if (!root || root.namespaceURI !== SVG_NAMESPACE || root.localName !== 'svg') return null
+  for (const node of Array.from(root.querySelectorAll('*'))) {
+    if (node.namespaceURI !== SVG_NAMESPACE || !SVG_ALLOWED_TAGS.has(node.localName)) {
+      node.remove()
+    }
+  }
   for (const node of [root, ...Array.from(root.querySelectorAll('*'))]) {
+    if (node.namespaceURI !== SVG_NAMESPACE || !SVG_ALLOWED_TAGS.has(node.localName)) continue
     for (const attr of Array.from(node.attributes)) {
-      if (/^on/i.test(attr.name) || /^\s*(?:javascript|data|vbscript):/i.test(attr.value)) {
+      if (!SVG_ALLOWED_ATTRIBUTES.has(attr.name) || isUnsafeSvgAttributeValue(attr.value)) {
         node.removeAttribute(attr.name)
       }
     }
@@ -737,6 +766,10 @@ function renderSplitLineEditorModule(component: CatalogComponent, fields: Client
 // decimal strings into BigInt minor units (no floating point); submit stays
 // disabled while debits and credits differ, any amount is malformed, or an
 // amount has more precision than the selected currency allows.
+//
+// Exact rational fractions ("1/3") are rejected by default. Pass
+// allowRationals: true to splitTotals or renderSplitLineEditor to sum them as
+// reduced BigInt rationals and round only the displayed totals.
 
 export interface SplitLine {
   id?: string
@@ -773,6 +806,11 @@ export interface SplitLineEditorOptions {
   decimals?: number
   /** GnuCash commodity SCU factor (for example 100 for two decimals). */
   scu?: number | bigint | string
+  /**
+   * Opt in to exact rational fractions ("1/3") in debit/credit amounts. When
+   * false (the default), "/" is rejected as an invalid character.
+   */
+  allowRationals?: boolean
   readOnly?: boolean
   addLabel?: string
   removeLabel?: string
@@ -783,7 +821,7 @@ export interface SplitLineEditorOptions {
   onCancel?: () => void
 }
 
-export type SplitDecimalOptions = Pick<SplitLineEditorOptions, 'currency' | 'decimals' | 'scu'>
+export type SplitDecimalOptions = Pick<SplitLineEditorOptions, 'currency' | 'decimals' | 'scu' | 'allowRationals'>
 export type SplitParseResult = { ok: true; minor: bigint } | { ok: false; error: string }
 
 const FORM_CLASS = ${JSON.stringify(names.form)}
@@ -946,7 +984,116 @@ export function formatMinor(minor: bigint, decimals: number): string {
   return (negative ? '-' : '') + whole.toString() + fracText
 }
 
+type SplitRational = { num: bigint; den: bigint }
+type SplitRationalParseResult = { ok: true; value: SplitRational } | { ok: false; error: string }
+
+function greatestCommonDivisor(left: bigint, right: bigint): bigint {
+  let a = left < 0n ? -left : left
+  let b = right < 0n ? -right : right
+  while (b !== 0n) {
+    const next = a % b
+    a = b
+    b = next
+  }
+  return a === 0n ? 1n : a
+}
+
+function reduceRational(num: bigint, den: bigint): SplitRational {
+  if (den === 0n) throw new Error('rational denominator must not be zero')
+  if (den < 0n) {
+    num = -num
+    den = -den
+  }
+  if (num === 0n) return { num: 0n, den: 1n }
+  const divisor = greatestCommonDivisor(num, den)
+  return { num: num / divisor, den: den / divisor }
+}
+
+function parseRationalValue(
+  value: string | number | bigint | null | undefined,
+  decimals: number,
+): SplitRationalParseResult {
+  if (value === null || value === undefined) return { ok: true, value: { num: 0n, den: 1n } }
+  if (typeof value === 'string' && value.indexOf('/') !== -1) {
+    const text = value.trim()
+    if (text === '') return { ok: false, error: 'invalid fraction' }
+    const slash = text.indexOf('/')
+    if (slash !== text.lastIndexOf('/')) return { ok: false, error: 'invalid fraction' }
+    let numText = text.slice(0, slash)
+    const denText = text.slice(slash + 1)
+    if (numText === '' || denText === '') return { ok: false, error: 'invalid fraction' }
+    if (numText.startsWith('-') || denText.startsWith('-')) {
+      return { ok: false, error: 'negative fractions are not allowed' }
+    }
+    if (numText.startsWith('+')) numText = numText.slice(1)
+    if (denText.startsWith('+')) return { ok: false, error: 'invalid fraction' }
+    if (!/^\\d+$/.test(numText) || !/^\\d+$/.test(denText)) {
+      return { ok: false, error: 'invalid fraction' }
+    }
+    if (numText.length > 128 || denText.length > 128) {
+      return { ok: false, error: 'fraction has too many digits' }
+    }
+    const den = BigInt(denText)
+    if (den === 0n) return { ok: false, error: 'denominator must not be zero' }
+    return { ok: true, value: reduceRational(BigInt(numText), den) }
+  }
+  const parsed = parseDecimalToMinor(value, decimals)
+  if (!parsed.ok) return { ok: false, error: parsed.error }
+  return { ok: true, value: reduceRational(parsed.minor, 10n ** BigInt(decimals)) }
+}
+
+function addRational(left: SplitRational, right: SplitRational): SplitRational {
+  return reduceRational(left.num * right.den + right.num * left.den, left.den * right.den)
+}
+
+function subtractRational(left: SplitRational, right: SplitRational): SplitRational {
+  return reduceRational(left.num * right.den - right.num * left.den, left.den * right.den)
+}
+
+/** Round a rational major-unit value to minor units, half away from zero. */
+function roundRationalToMinor(value: SplitRational, decimals: number): bigint {
+  const negative = value.num < 0n
+  const abs = negative ? -value.num : value.num
+  const scaled = abs * (10n ** BigInt(decimals))
+  let quotient = scaled / value.den
+  const remainder = scaled % value.den
+  if (remainder * 2n >= value.den) quotient += 1n
+  if (quotient === 0n) return 0n
+  return negative ? -quotient : quotient
+}
+
 ${GENERATED_H_SOURCE}
+
+function splitRationalTotals(lines: SplitLine[], decimals: number): SplitTotals {
+  let debit: SplitRational = { num: 0n, den: 1n }
+  let credit: SplitRational = { num: 0n, den: 1n }
+  const errors: string[] = []
+  lines.forEach((line, index) => {
+    const debitParsed = parseRationalValue(line.debit, decimals)
+    if (debitParsed.ok) debit = addRational(debit, debitParsed.value)
+    else errors.push('Line ' + String(index + 1) + ' debit: ' + debitParsed.error)
+    const creditParsed = parseRationalValue(line.credit, decimals)
+    if (creditParsed.ok) credit = addRational(credit, creditParsed.value)
+    else errors.push('Line ' + String(index + 1) + ' credit: ' + creditParsed.error)
+  })
+  const difference = subtractRational(debit, credit)
+  const valid = errors.length === 0
+  const debitMinor = roundRationalToMinor(debit, decimals)
+  const creditMinor = roundRationalToMinor(credit, decimals)
+  const differenceMinor = roundRationalToMinor(difference, decimals)
+  return {
+    debitMinor,
+    creditMinor,
+    differenceMinor,
+    decimals,
+    debit: formatMinor(debitMinor, decimals),
+    credit: formatMinor(creditMinor, decimals),
+    difference: formatMinor(differenceMinor, decimals),
+    balanced: valid && difference.num === 0n,
+    valid,
+    errors,
+  }
+}
 
 export function splitTotals(lines: SplitLine[], options: SplitDecimalOptions = {}): SplitTotals {
   const resolved = resolveDecimals(options)
@@ -965,6 +1112,13 @@ export function splitTotals(lines: SplitLine[], options: SplitDecimalOptions = {
     }
   }
   const decimals = resolved.decimals
+  const hasRational = lines.some((line) =>
+    (typeof line.debit === 'string' && line.debit.indexOf('/') !== -1) ||
+    (typeof line.credit === 'string' && line.credit.indexOf('/') !== -1),
+  )
+  if (options.allowRationals === true && hasRational) {
+    return splitRationalTotals(lines, decimals)
+  }
   let debit = 0n
   let credit = 0n
   const errors: string[] = []
@@ -1001,11 +1155,12 @@ export function renderSplitLineEditor(options: SplitLineEditorOptions = {}): HTM
     currency: options.currency,
     decimals: options.decimals,
     scu: options.scu,
+    allowRationals: options.allowRationals,
   }
   const resolved = resolveDecimals(decimalConfig)
   if (!resolved.ok) throw new Error(resolved.error)
   const decimals = resolved.decimals
-  const parseOptions: SplitDecimalOptions = { decimals }
+  const parseOptions: SplitDecimalOptions = { decimals, allowRationals: options.allowRationals }
   const lines: SplitLine[] = (options.lines ?? [{ accountCode: '', memo: '', debit: 0, credit: 0 }]).map((line) => ({ ...line }))
   const readOnly = options.readOnly === true
   const form = h('form', { class: FORM_CLASS, 'aria-label': 'Journal lines', novalidate: true })

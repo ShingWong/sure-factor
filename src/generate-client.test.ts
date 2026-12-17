@@ -534,6 +534,30 @@ describe('generateClientComponent: menus are chrome, not tables', () => {
     expect(menu.module).toContain("svg.setAttribute('width', '1.15em')")
   })
 
+  it('emits the escaped scheme regex and an explicit SVG tag allowlist', () => {
+    const menu = generateClientComponent(schema, {
+      tier: 'prototype',
+      component: 'horizontal-icon-menu',
+      exportName: 'NavMenu',
+    })
+    // The template literal must emit \\s, not collapse it to a literal "s".
+    expect(menu.module).toContain('/^\\s*(?:javascript|data|vbscript):/i')
+    expect(menu.module).not.toContain('/^s*(?:javascript|data|vbscript):/i')
+    expect(menu.module).toContain('const SVG_NAMESPACE')
+    expect(menu.module).toContain("root.namespaceURI !== SVG_NAMESPACE")
+    expect(menu.module).toContain("root.localName !== 'svg'")
+    expect(menu.module).toContain("const SVG_ALLOWED_TAGS = new Set(['svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'title', 'desc'])")
+    expect(menu.module).toContain('const SVG_ALLOWED_ATTRIBUTES = new Set([')
+    for (const attr of ['viewBox', 'stroke-width', 'fill', 'aria-hidden']) {
+      expect(menu.module).toContain(`'${attr}'`)
+    }
+    expect(menu.module).not.toContain("querySelectorAll('script, foreignObject')")
+    expect(menu.module).toContain("compact.includes('url(')")
+    expect(menu.module).toContain("compact.includes('expression(')")
+    expect(menu.module).toContain("compact.includes('@import')")
+    expect(menu.module).toContain("compact.includes('..')")
+  })
+
   it('pins an end-aligned item to the far edge of the bar', () => {
     const menu = generateClientComponent(schema, {
       tier: 'prototype',

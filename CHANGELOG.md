@@ -1,6 +1,30 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Changelog
 
+## [0.8.3] - 2026-12-17
+
+### Fixed
+
+- **Generated menu SVG icons use an explicit safe allowlist.** The generated
+  `horizontal-icon-menu` module now verifies the SVG namespace, keeps only
+  safe geometry elements (`svg`, `g`, `path`, `rect`, `circle`, `ellipse`,
+  `line`, `polyline`, `polygon`, `title`, `desc`) and safe presentation
+  attributes, and removes elements such as `style`, `use`, `image`, `a`,
+  `foreignObject`, `animate*` and `script`. It strips `id`, `style`, `href`,
+  `xlink:href`, `on*` and attribute values containing control-obfuscated URL
+  schemes, CSS functions, `@import` or path traversal. The emitted scheme
+  regex now carries `/^\s*/` instead of collapsing to `/^s*/` in the template
+  literal.
+- **`split-line-editor` supports opt-in exact rational fractions.** Passing
+  `allowRationals: true` to `splitTotals` (or `renderSplitLineEditor`, which
+  forwards it) sums valid `"num/denom"` amounts as reduced `BigInt` rationals
+  alongside decimal lines converted to exact minor-unit fractions, balances on
+  exact zero difference, and formats totals with half-away-from-zero rounding
+  without displaying `-0.00`. Zero denominators, negative or malformed
+  fractions and over-length components fail closed. The default
+  (`allowRationals` omitted or `false`) and `parseDecimalToMinor` remain
+  unchanged and still reject `/`.
+
 ## 0.8.2
 
 - `split-line-editor` now emits a `--submitLabel` option (and defaults to the

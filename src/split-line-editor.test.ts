@@ -268,4 +268,82 @@ describe('generated split-line-editor: exact BigInt decimal parsing', () => {
     expect(invalid.balanced).toBe(false)
     expect(() => mod.formatMinor(1n, -1)).toThrow()
   })
+
+  it('emits opt-in exact rational fraction support without changing the default path', () => {
+    const source = generatedSource()
+    expect(source).toContain('allowRationals?: boolean')
+    expect(source).toContain('allowRationals === true')
+    expect(source).toContain('parseRationalValue')
+    expect(source).toContain('splitRationalTotals')
+    expect(source).toContain('difference.num === 0n')
+    expect(source).toContain('roundRationalToMinor')
+  })
+
+  it('sums exact rational fractions only when allowRationals is true', async () => {
+    const mod = await loadGenerated()
+
+    const thirds = mod.splitTotals([
+      { accountCode: '1000', debit: '1/3', credit: '' },
+      { accountCode: '1000', debit: '1/3', credit: '' },
+      { accountCode: '1000', debit: '1/3', credit: '' },
+      { accountCode: '4000', debit: '', credit: '1.00' },
+    ], { currency: 'USD', allowRationals: true })
+    expect(thirds.valid).toBe(true)
+    expect(thirds.balanced).toBe(true)
+    expect(thirds.debit).toBe('1.00')
+    expect(thirds.credit).toBe('1.00')
+    expect(thirds.difference).toBe('0.00')
+    expect(thirds.debitMinor).toBe(100n)
+    expect(thirds.creditMinor).toBe(100n)
+    expect(thirds.differenceMinor).toBe(0n)
+
+    const unbalanced = mod.splitTotals([
+      { accountCode: '1000', debit: '1/3', credit: '' },
+      { accountCode: '4000', debit: '', credit: '2/3' },
+    ], { currency: 'USD', allowRationals: true })
+    expect(unbalanced.valid).toBe(true)
+    expect(unbalanced.balanced).toBe(false)
+    expect(unbalanced.debit).toBe('0.33')
+    expect(unbalanced.credit).toBe('0.67')
+    expect(unbalanced.difference).toBe('-0.33')
+
+    // Exact half-away-from-zero rounding, and no negative zero on display.
+    const halves = mod.splitTotals([
+      { accountCode: '1000', debit: '1/200', credit: '' },
+      { accountCode: '4000', debit: '', credit: '0' },
+    ], { currency: 'USD', allowRationals: true })
+    expect(halves.debit).toBe('0.01')
+    const tiny = mod.splitTotals([
+      { accountCode: '1000', debit: '', credit: '1/250' },
+      { accountCode: '4000', debit: '0', credit: '' },
+    ], { currency: 'USD', allowRationals: true })
+    expect(tiny.difference).toBe('0.00')
+    expect(tiny.difference).not.toBe('-0.00')
+
+    // Zero denominators, negative fractions and malformed fractions fail closed.
+    const bad = [
+      '1/0', '-1/3', '1/-3', '1/2/3', '/3', '1/', '1.5/2', '1/2.0',
+      '1 / 3', 'abc/2', '1/2abc', '+' + '9'.repeat(129) + '/1', '1/' + '1'.repeat(129),
+    ]
+    for (const value of bad) {
+      const totals = mod.splitTotals([
+        { accountCode: '1000', debit: value, credit: '' },
+        { accountCode: '4000', debit: '', credit: '0' },
+      ], { currency: 'USD', allowRationals: true })
+      expect(totals.valid, `${JSON.stringify(value)} must be rejected`).toBe(false)
+      expect(totals.balanced, `${JSON.stringify(value)} must not balance`).toBe(false)
+      expect(totals.errors.length, `${JSON.stringify(value)} needs an error`).toBeGreaterThan(0)
+    }
+
+    // The default remains strict decimal-only, whether the option is omitted or false.
+    for (const options of [{ currency: 'USD' }, { currency: 'USD', allowRationals: false }]) {
+      const defaulted = mod.splitTotals([
+        { accountCode: '1000', debit: '1/3', credit: '' },
+        { accountCode: '4000', debit: '', credit: '0' },
+      ], options)
+      expect(defaulted.valid).toBe(false)
+      expect(defaulted.balanced).toBe(false)
+      expect(defaulted.errors).toEqual(['Line 1 debit: invalid characters'])
+    }
+  })
 })
