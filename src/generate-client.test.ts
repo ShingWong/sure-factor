@@ -732,3 +732,36 @@ describe('generateClientComponent: menu shortcuts name the control', () => {
     expect(attributes.get('title')).toBe('Copy')
   })
 })
+
+describe('generateClientComponent: additive form layouts and numeric table columns (0.8.4)', () => {
+  it('keeps the default stack layout and h2 title contract optional', () => {
+    const { module } = gen()
+    expect(module).toContain("layout?: 'stack' | 'grid' | 'inline'")
+    expect(module).toContain('hideTitle?: boolean')
+    expect(module).toContain("const layout = options.layout ?? 'stack'")
+    expect(module).toContain("layout === 'grid' ? ' sure-form--grid' : layout === 'inline' ? ' sure-form--inline' : ''")
+    expect(module).toContain("const hideTitle = options.hideTitle ?? (layout === 'inline')")
+    expect(module).toContain('if (!hideTitle) {')
+    expect(module).toContain("form.appendChild(h('h2'")
+    expect(module).toContain("'aria-label': spec.title")
+  })
+
+  it('supports span/inputMode field props and inline/grid class hooks', () => {
+    const { module } = gen()
+    expect(module).toContain("span?: 1 | 2 | 'full'")
+    expect(module).toContain("inputMode?: 'decimal' | 'numeric' | 'search'")
+    expect(module).toContain("field.span === 'full' || field.control === 'textarea'")
+    expect(module).toContain("+ ' sure-form__field--wide'")
+    expect(module).toContain('inputProps.inputmode = field.inputMode')
+    expect(module).toContain("if (field.inputMode === 'decimal') inputProps.class =")
+    expect(module).toContain("+ ' sure-num'")
+  })
+
+  it('emits numeric column alignment on header and cell plus data-numeric', () => {
+    const { module } = gen('CREATE TABLE t (email VARCHAR(255));', 'data-table')
+    expect(module).toContain('numeric?: boolean')
+    expect(module).toContain("class: \"sure-table__header\" + (c.numeric ? ' sure-num' : '')")
+    expect(module).toContain("class: \"sure-table__cell\" + (c.numeric ? ' sure-num' : '')")
+    expect(module).toContain("...(c.numeric ? { 'data-numeric': 'true' } : {}),")
+  })
+})

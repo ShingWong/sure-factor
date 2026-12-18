@@ -2,8 +2,8 @@
 # sure-factor — invariant spec
 
 > Status: specified
-> Owner: sure-factor owner-agent · Version: 0.8.3 · License: MIT
-> Depends on: `@shing.wong/sure-ui` `>=0.3.6 <0.6.0` (tested 0.5.0), Node `>=20`,
+> Owner: sure-factor owner-agent · Version: 0.8.4 · License: MIT
+> Depends on: `@shing.wong/sure-ui` `>=0.3.6 <0.7.0` (tested 0.5.0), Node `>=20`,
 > `express`, `zod` and `sure-state` (consumer-provided by generated artifacts),
 > `pg` and `prettier` (runtime dependencies of this package)
 > Consumers: sure-mail settings, management console, sun-portal, plugin admin
@@ -630,3 +630,4 @@ test target. None of that exists today, so this spec does not use `hardened`.
 | 2026-12-15 | Add five accounting catalog types (`money-minor`, `iso-currency`, `account-code`, `fiscal-period`, `journal-ref`), accept `componentDefinition` on the client target, render contributed `tree-table`/`split-line-editor`/`approval-banner`, and remove the generated menu HTML sink. | 0.8.0 |
 | 2026-12-15 | Fix `split-line-editor` exact decimal parsing (`BigInt` minor units, fail-closed malformed/over-precision input, ISO 4217/SCU scale) and auth-screen table misclassification; release 0.8.1. | 0.8.1 |
 | 2026-12-17 | Harden generated menu inline SVG icons with an explicit namespace/tag/attribute allowlist and escaped scheme regex; add opt-in exact rational fraction support to `split-line-editor`; release 0.8.3. | 0.8.3 |
+| 2026-12-18 | Add additive client-target `renderForm` layout/hideTitle options, `FieldSpec` span/inputMode, and numeric `ColumnSpec` alignment; widen sure-ui range to `<0.7.0`; release 0.8.4. | 0.8.4 |
