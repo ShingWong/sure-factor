@@ -1394,6 +1394,10 @@ export interface FieldSpec {
   hints: FieldHints
   sanitize: string[]
   source: { table: string; column: string } | null
+  /** Optional grid span in 'grid' layout; 'full' spans all columns. */
+  span?: 1 | 2 | 'full'
+  /** Optional virtual keyboard & numeric alignment hint. */
+  inputMode?: 'decimal' | 'numeric' | 'search'
 }
 
 export interface FormSpec {
@@ -1484,7 +1488,12 @@ export function renderField(
     // so a money column is a number input and a date is a date picker rather
     // than a text box the browser cannot help with.
     const type = field.control === 'password' ? 'password' : (field.inputType ?? 'text')
-    const input = h('input', { ...common, type })
+    const inputProps: Record<string, unknown> = { ...common, type }
+    if (field.inputMode) {
+      inputProps.inputmode = field.inputMode
+      if (field.inputMode === 'decimal') inputProps.class = ${JSON.stringify(inputClass)} + ' sure-num'
+    }
+    const input = h('input', inputProps)
     input.value = value
     control = input
   }
@@ -1516,7 +1525,10 @@ export function renderField(
   }
   // data-field is the stable hook a product uses to widen one control or point
   // layout CSS at it, without restyling the catalog classes.
-  return h('div', { class: ${JSON.stringify(fieldClass)}, 'data-field': field.name }, ...parts)
+  const wrapperClass = field.span === 'full' || field.control === 'textarea'
+    ? ${JSON.stringify(fieldClass)} + ' sure-form__field--wide'
+    : ${JSON.stringify(fieldClass)}
+  return h('div', { class: wrapperClass, 'data-field': field.name }, ...parts)
 }
 
 export interface FormOptions {
@@ -1531,6 +1543,10 @@ export interface FormOptions {
   onInvalid?: (errors: Record<string, string>) => void
   /** Set false to submit without validating — e.g. for a draft save. */
   validate?: boolean
+  /** Form layout mode. Defaults to 'stack' (unchanged). */
+  layout?: 'stack' | 'grid' | 'inline'
+  /** Suppress the visible <h2> title while keeping aria-label on <form>. Defaults true when layout === 'inline'. */
+  hideTitle?: boolean
 }
 
 /**
@@ -1687,10 +1703,11 @@ export function renderForm(spec: FormSpec, options: FormOptions): HTMLFormElemen
   const values = options.values ?? {}
   const errors = options.errors ?? {}
   const busy = options.busy ?? false
+  const layout = options.layout ?? 'stack'
 
   const visible = spec.fields.filter((f) => f.control !== 'hidden')
   const form = h('form', {
-    class: ${JSON.stringify(formClass)},
+    class: ${JSON.stringify(formClass)} + (layout === 'grid' ? ' sure-form--grid' : layout === 'inline' ? ' sure-form--inline' : ''),
     'aria-label': spec.title,
     novalidate: true,
     onsubmit: (e: Event) => {
@@ -1714,7 +1731,10 @@ export function renderForm(spec: FormSpec, options: FormOptions): HTMLFormElemen
     },
   })
 
-  form.appendChild(h('h2', { class: ${JSON.stringify(titleClass)} }, spec.title))
+  const hideTitle = options.hideTitle ?? (layout === 'inline')
+  if (!hideTitle) {
+    form.appendChild(h('h2', { class: ${JSON.stringify(titleClass)} }, spec.title))
+  }
 
   // Fields may declare a group (a section in the source schema). With no
   // groups this stays the single-column form it always was; with groups the
@@ -1809,6 +1829,8 @@ export interface ColumnSpec {
   /** Field name, used to read the value off each row. */
   name: string
   label: string
+  /** Right-align header and cells with tabular numerals (.sure-num). */
+  numeric?: boolean
   /** Rendered instead of the raw value when the row has no such key. */
   emptyText?: string
 }
@@ -1886,7 +1908,10 @@ export function renderTable(options: TableOptions): HTMLElement {
   }
 
   const head = h('tr', null,
-    ...columns.map((c) => h('th', { class: ${JSON.stringify(headerClass)}, scope: 'col' }, c.label)),
+    ...columns.map((c) => h('th', {
+      class: ${JSON.stringify(headerClass)} + (c.numeric ? ' sure-num' : ''),
+      scope: 'col',
+    }, c.label)),
   )
 
   const body = h('tbody', null,
@@ -1900,7 +1925,10 @@ export function renderTable(options: TableOptions): HTMLElement {
         style: { cursor: options.onRowClick ? 'pointer' : '' },
       },
         ...columns.map((c) => {
-          const td = h('td', { class: ${JSON.stringify(cellClass)} })
+          const td = h('td', {
+            class: ${JSON.stringify(cellClass)} + (c.numeric ? ' sure-num' : ''),
+            ...(c.numeric ? { 'data-numeric': 'true' } : {}),
+          })
           appendCell(td, row[c.name], c.emptyText ?? '\\u2014')
           return td
         }),

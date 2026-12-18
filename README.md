@@ -445,6 +445,27 @@ const store = generateStore({
 // store.fullCode — complete file
 ```
 
+## Client-target form and table options (0.8.4)
+
+Generated `form` and `data-table` modules expose additive layout hooks used by
+dense accounting screens:
+
+```ts
+// FormOptions (renderForm)
+renderForm(spec, {
+  layout: 'grid',      // 'stack' (default) | 'grid' | 'inline'
+  hideTitle: true,     // default true for inline; keeps aria-label on <form>
+  onChange, onSubmit,
+})
+```
+
+`FieldSpec` adds `span?: 1 | 2 | 'full'` (full or textarea fields emit
+`sure-form__field--wide`) and `inputMode?: 'decimal' | 'numeric' | 'search'`
+(emits `inputmode`; `decimal` also adds `sure-num`). `ColumnSpec` adds
+`numeric?: boolean`, which right-aligns table headers/cells with `sure-num` and
+sets `data-numeric="true"` on body cells. Omitting all new options reproduces
+0.8.3 output and behavior exactly.
+
 ## Formatting
 
 Generated output can be formatted via Prettier:

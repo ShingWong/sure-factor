@@ -1,6 +1,26 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Changelog
 
+## [0.8.4] - 2026-12-18
+
+### Added
+
+- **Client-target form layouts.** Generated `renderForm` modules accept additive
+  `layout: 'stack' | 'grid' | 'inline'` and `hideTitle?: boolean` options.
+  `inline` suppresses the visible `<h2>` while keeping `aria-label` on the
+  `<form>`; `grid` emits `sure-form--grid`; omitting both keeps the exact 0.8.3
+  stack DOM and behaviour. `FieldSpec` gains `span?: 1 | 2 | 'full'` (full and
+  textarea fields receive `sure-form__field--wide`) and
+  `inputMode?: 'decimal' | 'numeric' | 'search'` (passed as `inputmode`;
+  `decimal` also appends `sure-num` for right-aligned tabular input).
+- **Numeric table columns.** `ColumnSpec` gains `numeric?: boolean` on the
+  generated `data-table` renderer; numeric headers and cells receive `sure-num`
+  and body cells set `data-numeric="true"` for right-aligned tabular numerals.
+- **Compatibility.** Both changes are opt-in/additive: default generated forms
+  and tables from 0.8.3 emit identical classes, titles and behavior. The
+  sure-ui dependency range now admits the 0.6.0 opt-in `query-bar`/`sheet`
+  families (`>=0.3.6 <0.7.0`).
+
 ## [0.8.3] - 2026-12-17
 
 ### Fixed

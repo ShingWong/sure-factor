@@ -3,15 +3,15 @@ part: sure-factor
 spec_version: 1
 status: specified
 owner: sure-factor owner-agent
-version: 0.8.3
+version: 0.8.4
 license: MIT
-updated: "2026-12-17"
+updated: "2026-12-18"
 
 sure_ui:
   tested: "0.5.0"
   minimum: "0.3.6"
-  declared: ">=0.3.6 <0.6.0"
-  manifest: ">=0.3.6 <0.6.0"
+  declared: ">=0.3.6 <0.7.0"
+  manifest: ">=0.3.6 <0.7.0"
   manifest_form: range
   note: >
     0.5.0 is exercised locally in this tree; the manifest range admits the
