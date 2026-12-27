@@ -28,14 +28,14 @@ const output = generateForTier(schema, { tier: 'production', component: 'form' }
 | **Sanitization is an afterthought** | Declarative pipeline per type: `[trim, lowercase, normalize(NFKC), slice(0, 254)]`. Input and output pipelines are separate. |
 | **i18n is tedious** | Type hints include English, Spanish, and French placeholders, help text, and error messages. Generated forms are multi-language from day one. |
 | **Code quality varies by stage** | Three tiers: vibe (quick regex), prototype (full validation + 2-3 languages), production (lookup datasets + encryption + audit). |
-| **No standard type catalog** | 21 built-in types (email, zip5, icd10, money-minor, account-code, ...) with match rules, validation, sanitization, i18n, and security policies. |
+| **No standard type catalog** | 22 built-in types (email, zip5, icd10, money-minor, account-code, host-address, ...) with match rules, validation, sanitization, i18n, and security policies. |
 
 ### How it compares
 
 | | sure-factor | QuickDBD / dbdiagram | Prisma | Low-Code platforms |
 |---|---|---|---|---|
 | SQL schema → UI | ✅ Full pipeline | ❌ Diagram only | ⚠️ Schema only | ❌ Proprietary DSL |
-| Type catalog | ✅ 21 types, YAML-defined | ❌ | ⚠️ Native types only | ❌ |
+| Type catalog | ✅ 22 types, YAML-defined | ❌ | ⚠️ Native types only | ❌ |
 | Tiered generation | ✅ vibe / prototype / production | ❌ | ❌ | ❌ |
 | i18n built-in | ✅ en/es/fr per type | ❌ | ❌ | ❌ |
 | Sanitization pipeline | ✅ Declarative input + output steps | ❌ | ❌ | ❌ |
@@ -56,7 +56,7 @@ const output = generateForTier(schema, { tier: 'production', component: 'form' }
                          ▼
                     ┌──────────┐    ┌─────────────┐
                     │  match   │◀───│catalog/types │
-                    │ col→type │    │21 YAML defs  │
+                    │ col→type │    │22 YAML defs  │
                     └────┬─────┘    └─────────────┘
                          │ TypeMatchResult
                          ▼
@@ -153,7 +153,7 @@ convert(jsonString, 'json', 'md')     // JSON → Markdown
 
 ## Type Catalog
 
-21 built-in type definitions in `catalog/types/`:
+22 built-in type definitions in `catalog/types/`:
 
 | Type | Match patterns | Validation | Sanitization | Security |
 |------|---------------|------------|--------------|----------|
@@ -167,6 +167,7 @@ convert(jsonString, 'json', 'md')     // JSON → Markdown
 | `intl-phone` | `%phone%` | E.164 | stripNonDigits | — |
 | `us-phone` | `%phone%` with US hint | `^\d{10}$` | format (XXX) XXX-XXXX | — |
 | `us-address` | `%address%`, `%street%` | Multi-line | collapseWhitespace | — |
+| `host-address` | explicit selection only (no `match.sql`) | IPv4 / IPv6 / hostname syntax | trim | Syntactic only; no DNS/network I/O |
 | `date-iso` | `%date%`, `%created%` | ISO 8601 | trim | — |
 | `date-us` | `%date%` with US hint | MM/DD/YYYY | format | — |
 | `password` | `%password%`, `%pwd%` | 8+ chars, complexity | N/A (hash server-side) | Bcrypt |
@@ -460,11 +461,49 @@ renderForm(spec, {
 ```
 
 `FieldSpec` adds `span?: 1 | 2 | 'full'` (full or textarea fields emit
-`sure-form__field--wide`) and `inputMode?: 'decimal' | 'numeric' | 'search'`
-(emits `inputmode`; `decimal` also adds `sure-num`). `ColumnSpec` adds
-`numeric?: boolean`, which right-aligns table headers/cells with `sure-num` and
-sets `data-numeric="true"` on body cells. Omitting all new options reproduces
-0.8.3 output and behavior exactly.
+`sure-form__field--wide`), `inputMode?: 'decimal' | 'numeric' | 'search' | 'text'`,
+and optional `autocapitalize`/`autocomplete`/`spellcheck` metadata. `ColumnSpec`
+adds `numeric?: boolean`, which right-aligns table headers/cells with `sure-num`
+and sets `data-numeric="true"` on body cells. Omitting all new options
+reproduces 0.8.3 output and behavior (apart from 0.9.0's explicit overrides and
+default help-precedence fixes below).
+
+## Host / IP literal fields and form overrides (0.9.0)
+
+`host-address` is an explicit-selection-only catalog type for network
+endpoints. It validates IPv4, IPv6 (including compressed/RFC 5952 forms and
+IPv4-mapped addresses) and RFC 1123 hostnames without DNS or network I/O:
+
+```ts
+import { validateHostAddress } from '@shing.wong/sure-factor'
+
+validateHostAddress('127.0.0.1')                    // { ok: true, value: '127.0.0.1', family: 'ipv4' }
+validateHostAddress('web2')                         // { ok: false, code: 'INVALID_HOSTNAME' }
+validateHostAddress('web2', { allowSingleLabel: true }) // ok
+validateHostAddress('http://example.com')           // { ok: false, code: 'SCHEME_NOT_ALLOWED' }
+
+const form = generateClientComponent(schema, {
+  tier: 'production', component: 'form', exportName: 'HostForm',
+  catalogTypeOverrides: { 'hosts.address': 'host-address' },
+  fieldOverrides: {
+    'hosts.address': {
+      help: 'Host name or IP literal.',
+      placeholder: '127.0.0.1 or example.com',
+      hostAddress: { allowSingleLabel: true, allowPort: true },
+    },
+  },
+})
+```
+
+The same `catalogTypeOverrides` / `fieldOverrides` keys work with
+`generateForTier`. Generated client forms export `validateFormDetailed()`
+(returning `{ valid, errors, fields: { name: { code, message } } }`) alongside
+the compatible `validateForm()`; server routes apply the same validator via
+Zod `.superRefine()`. Options include `allow` (families), `allowSingleLabel`,
+`allowBrackets`, `allowPort`, `normalizeOutput` (`'none' | 'canonical'`) and
+`maxLength`. Help precedence is `fieldOverrides.help` > column comment >
+catalog preset, with no concatenation; `help: ''` suppresses help and its
+`aria-describedby` reference.
 
 ## Formatting
 

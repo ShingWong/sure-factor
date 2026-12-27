@@ -1,6 +1,42 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Changelog
 
+## [0.9.0] - 2026-12-18
+
+### Added
+
+- **`host-address` catalog type.** Explicit-selection-only syntactic validator
+  for IPv4, IPv6 (RFC 4291/5952 including IPv4-mapped addresses) and RFC 1123
+  hostnames, with strict defaults (`allowSingleLabel: false`, `allowBrackets:
+  false`, `allowPort: false`, `normalizeOutput: "none"`), deterministic
+  `HostAddressErrorCode` results, optional canonical normalization, and
+  en/es/fr code-specific messages. No DNS or network I/O is performed.
+- **Explicit type selection and field overrides.** `ColumnInfo.catalogType`,
+  `catalogTypeOverrides` and `fieldOverrides` (help, placeholder, maxLength,
+  hostAddress options) are accepted by both `generateForTier` and
+  `generateClientComponent`, keyed by `"table.column"`. Scoped server
+  generation ignores other-table keys; unknown keys/types and malformed
+  overrides throw at generation time. `us-address` matching remains unchanged.
+- **Client validation + parity.** Generated form modules inline the
+  dependency-free validator, export `validateFormDetailed()` (code + localized
+  message) while keeping `validateForm()` message-only, and canonicalize
+  host-address values in `sanitizeForm()` when requested. Server Zod routes
+  use the same validator via `sure-factor/host-address` `.superRefine()` with
+  optional-empty parity for nullable columns.
+- **UI metadata + help precedence.** Catalog `ui` metadata propagates
+  `inputmode`, `autocapitalize`, `autocomplete` and `spellcheck` to client and
+  server templates. Help precedence is override > column comment > catalog
+  preset with no em-dash concatenation; present `help: ""` suppresses help and
+  its `aria-describedby` reference. `FieldSpec.help` is now optional and
+  `FieldSpec` gains hostAddress/input metadata fields.
+
+### Changed
+
+- Catalog count: 22 types (was 21). Generated client form modules now include
+  the inlined host-address validator (fixed boilerplate ~33 KB).
+- `validateFormDetailed()` adds `code`/`message` result shape; existing
+  `validateForm()` callers remain compatible.
+
 ## [0.8.4] - 2026-12-18
 
 ### Added

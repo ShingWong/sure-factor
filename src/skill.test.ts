@@ -238,17 +238,17 @@ describe('the skill’s claim about generated module size', () => {
     const all = gen(wide)
     // Fixed cost, then what each extra field adds on top of it.
     const perField = (all.module.length - one.module.length) / (all.fields.length - one.fields.length)
-    // The skill says ~16,856 chars fixed and ~700 per field. These are numbers
+    // The skill says ~33,380 chars fixed and ~785 per field. These are numbers
     // a reader budgets against, so assert them loosely enough to survive a
     // generator change but tightly enough to catch the claim going stale.
-    expect(one.module.length, `smallest module is ${one.module.length} chars, skill says 16,856`)
-      .toBeGreaterThan(10_000)
-    expect(one.module.length, `smallest module is ${one.module.length} chars, skill says 16,856`)
-      .toBeLessThan(25_000)
+    expect(one.module.length, `smallest module is ${one.module.length} chars, skill says 33,380`)
+      .toBeGreaterThan(30_000)
+    expect(one.module.length, `smallest module is ${one.module.length} chars, skill says 33,380`)
+      .toBeLessThan(45_000)
     expect(all.fields.length).toBeGreaterThan(one.fields.length)
-    expect(perField, `marginal cost is ${perField.toFixed(0)} chars/field, skill says ~700`)
-      .toBeGreaterThan(300)
-    expect(perField).toBeLessThan(1500)
+    expect(perField, `marginal cost is ${perField.toFixed(0)} chars/field, skill says ~785`)
+      .toBeGreaterThan(400)
+    expect(perField).toBeLessThan(1200)
   })
 
   it('a data-table component renders a table, not a form', () => {

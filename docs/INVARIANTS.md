@@ -2,7 +2,7 @@
 # sure-factor — invariant spec
 
 > Status: specified
-> Owner: sure-factor owner-agent · Version: 0.8.4 · License: MIT
+> Owner: sure-factor owner-agent · Version: 0.9.0 · License: MIT
 > Depends on: `@shing.wong/sure-ui` `>=0.3.6 <0.7.0` (tested 0.5.0), Node `>=20`,
 > `express`, `zod` and `sure-state` (consumer-provided by generated artifacts),
 > `pg` and `prettier` (runtime dependencies of this package)
@@ -69,7 +69,7 @@ this spec when it has an invariant ID and a named failure mode.
 | `convert` / `toYaml` / `toJson` / `fromJson` / `toXml` / `fromXml` / `toMarkdown` | 0.6.x | text formats | catalog export, docs |
 | `formatGeneratedOutput` / `formatGeneratedStoreOutput` | 0.6.x | formatted generated output | publishing pipeline |
 | Catalog YAML schema (including document-part keys) | 0.8 | `CatalogType`, `CatalogComponent` | sure-store report entries |
-| Package subpath exports | 0.8.3 | 8 subpaths (`root`, `introspect`, `generate`, `generate-store`, `sanitize`, `serialize`, `format`, `generate-client`) | npm consumers |
+| Package subpath exports | 0.9.0 | 9 subpaths (`root`, `introspect`, `generate`, `generate-store`, `sanitize`, `serialize`, `format`, `generate-client`, `host-address`) | npm consumers |
 | Generated artifact header | target 1 | `@sure-factor` JSON comment | consumers, CI, audits |
 
 ### Error taxonomy
@@ -631,3 +631,4 @@ test target. None of that exists today, so this spec does not use `hardened`.
 | 2026-12-15 | Fix `split-line-editor` exact decimal parsing (`BigInt` minor units, fail-closed malformed/over-precision input, ISO 4217/SCU scale) and auth-screen table misclassification; release 0.8.1. | 0.8.1 |
 | 2026-12-17 | Harden generated menu inline SVG icons with an explicit namespace/tag/attribute allowlist and escaped scheme regex; add opt-in exact rational fraction support to `split-line-editor`; release 0.8.3. | 0.8.3 |
 | 2026-12-18 | Add additive client-target `renderForm` layout/hideTitle options, `FieldSpec` span/inputMode, and numeric `ColumnSpec` alignment; widen sure-ui range to `<0.7.0`; release 0.8.4. | 0.8.4 |
+| 2026-12-18 | Add explicit-selection `host-address` catalog type with deterministic IPv4/IPv6/hostname validation, client/server parity, override/help precedence, UI metadata and localized code messages; release 0.9.0. | 0.9.0 |

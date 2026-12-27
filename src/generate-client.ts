@@ -14,10 +14,14 @@
  */
 import { existsSync, readFileSync } from 'fs'
 import type { SchemaInfo, ColumnInfo } from './introspect.js'
-import type { CatalogType, CatalogComponent } from './types.js'
+import type { CatalogType, CatalogComponent, FieldOverrides } from './types.js'
+import type { HostAddressErrorCode, HostAddressOptions } from './host-address.js'
+import { HOST_ADDRESS_ERROR_DEFAULTS } from './host-address.js'
+import { HOST_ADDRESS_RUNTIME_SOURCE } from './host-address-runtime-source.js'
 import { matchColumnToTypeSync, loadAllTypesSync } from './match.js'
 import { parseYaml } from './parse-yaml.js'
 import { sanitizeStepList, uniqueKey } from './generate-internal.js'
+import { GenerationConfig, parseColumnComment } from './field-config.js'
 import type { GenerationTier } from './generate.js'
 
 export interface ClientGenerateOptions {
@@ -25,6 +29,12 @@ export interface ClientGenerateOptions {
   component: string
   /** Component export name, e.g. `UserCreateForm`. */
   exportName: string
+  /** Locale for catalog error hints; unsupported/omitted values fall back to "en". */
+  locale?: string
+  /** Explicit catalog type selection keyed by "table.column". */
+  catalogTypeOverrides?: Record<string, string>
+  /** Per-field overrides keyed by "table.column". */
+  fieldOverrides?: Record<string, FieldOverrides>
   /**
    * A caller-supplied catalog definition (for example a shared entry from
    * sure-store/components). When absent, `component` is loaded from this
@@ -52,8 +62,19 @@ export interface ClientFieldSpec {
   hints: {
     placeholder?: string
     help?: string
-    error?: { required?: string; format?: string; tooShort?: string; tooLong?: string }
+    error?: {
+      required?: string
+      format?: string
+      tooShort?: string
+      tooLong?: string
+      codes?: Partial<Record<HostAddressErrorCode, string>>
+    }
   }
+  inputMode?: 'decimal' | 'numeric' | 'search' | 'text'
+  autocapitalize?: 'none' | 'sentences' | 'words' | 'characters'
+  autocomplete?: string
+  spellcheck?: 'true' | 'false'
+  hostAddress?: HostAddressOptions
   sanitize: string[]
   source: { table: string; column: string } | null
 }
@@ -77,6 +98,7 @@ function loadComponent(name: string): CatalogComponent | null {
 }
 
 function inputTypeForColumn(col: ColumnInfo, type: CatalogType): ClientFieldSpec['inputType'] {
+  if (type.name === 'host-address') return 'text'
   if (type.name === 'password') return 'password'
   if (type.name === 'email') return 'email'
   // Phone numbers are text input with a tel keyboard, never a spinner.
@@ -91,27 +113,12 @@ function inputTypeForColumn(col: ColumnInfo, type: CatalogType): ClientFieldSpec
 }
 
 function controlFor(col: ColumnInfo, type: CatalogType): ClientFieldSpec['control'] {
+  if (type.name === 'host-address') return 'text'
   if (type.name === 'password') return 'password'
   if (/^(jsonb?|json)$/i.test(col.dataType)) return 'textarea'
   // A CHECK (x IN (…)) constraint is an enumeration: render a select.
   if (col.enumValues && col.enumValues.length > 0) return 'select'
   return 'text'
-}
-
-/**
- * Split a `COMMENT ON COLUMN` into label and help.
- *
- * Convention: the first line is the label a person should read, anything after
- * it is help. A comment with no label line is ignored, so `comment` never
- * becomes an accidental label.
- */
-function labelFromComment(comment: string | null | undefined): { label: string | null; help: string | null } {
-  if (!comment) return { label: null, help: null }
-  const lines = comment.split('\n').map((line) => line.trim())
-  const label = lines[0] && lines[0] !== '' ? lines[0] : null
-  // A `group:` line is metadata for the layout, not prose for the reader.
-  const help = lines.slice(1).filter((line) => line !== '' && !/^group\s*:/i.test(line)).join(' ').trim()
-  return { label, help: help === '' ? null : help }
 }
 
 /**
@@ -125,22 +132,26 @@ export function buildClientFields(
   component: CatalogComponent,
 ): ClientFieldSpec[] {
   const allTypes = loadAllTypesSync()
+  const config = new GenerationConfig(schema, options, allTypes)
   const seen = new Map<string, string[]>()
   const out: ClientFieldSpec[] = []
 
   for (const table of schema.tables) {
     for (const column of table.columns) {
-      const matched = matchColumnToTypeSync(column, allTypes, options.tier)
-      if (!matched) continue
-      const type = matched.type
+      const type = config.resolveType(
+        table.tableName,
+        column,
+        () => matchColumnToTypeSync(column, allTypes, options.tier)?.type ?? null,
+      )
+      if (!type) continue
       const tierConfig = type.tiers?.[options.tier]
       if (!tierConfig) continue
 
       const key = uniqueKey(seen, table.tableName, column.columnName)
+      const resolved = config.resolveField(table.tableName, column, type)
       const validation = type.validation ?? {}
-      const hints = type.hints?.en ?? {}
-      const fromComment = labelFromComment(column.comment)
-      const help = [fromComment.help, hints.help ?? ''].filter(Boolean).join(' — ')
+      const fromComment = parseColumnComment(column.comment)
+      const ui = type.ui ?? {}
       const spec: ClientFieldSpec = {
         name: key,
         // A column comment is the DDL's own words for the field; fall back to
@@ -158,17 +169,26 @@ export function buildClientFields(
         validation: {
           regex: validation.regex ?? null,
           minLength: validation.minLength ?? null,
-          maxLength: validation.maxLength ?? null,
+          maxLength: resolved.maxLength,
         },
         sanitize: sanitizeStepList(type.sanitize?.input),
-        // Mirrors the server-side FormSpec: help text and placeholder live
-        // under \`hints\`, not at the top level.
-        help,
+        // Effective help is resolved once here (override > comment > preset);
+        // the renderer never concatenates a second source with an em dash.
+        help: resolved.help,
         hints: {
-          placeholder: hints.placeholder ?? '',
-          help,
-          error: hints.error ?? {},
+          placeholder: resolved.placeholder,
+          help: resolved.help,
+          error: resolved.hintsError ?? {},
         },
+        ...(ui.inputMode === 'decimal' || ui.inputMode === 'numeric' || ui.inputMode === 'search' || ui.inputMode === 'text'
+          ? { inputMode: ui.inputMode }
+          : {}),
+        ...(ui.autocapitalize === 'none' || ui.autocapitalize === 'sentences' || ui.autocapitalize === 'words' || ui.autocapitalize === 'characters'
+          ? { autocapitalize: ui.autocapitalize }
+          : {}),
+        ...(typeof ui.autocomplete === 'string' ? { autocomplete: ui.autocomplete } : {}),
+        ...(ui.spellcheck === 'true' || ui.spellcheck === 'false' ? { spellcheck: ui.spellcheck } : {}),
+        ...(resolved.hostAddress !== undefined ? { hostAddress: resolved.hostAddress } : {}),
         source: { table: table.tableName, column: column.columnName },
       }
       seen.set(key, [column.columnName])
@@ -1369,16 +1389,25 @@ function renderModule(
 // renders every entity. Field names come from the catalog-matched columns of
 // the schema this was generated against.
 
+${HOST_ADDRESS_RUNTIME_SOURCE}
+
 export interface FieldHints {
   placeholder?: string
   help?: string
-  error?: { required?: string; format?: string; tooShort?: string; tooLong?: string }
+  error?: {
+    required?: string
+    format?: string
+    tooShort?: string
+    tooLong?: string
+    codes?: Partial<Record<HostAddressErrorCode, string>>
+  }
 }
 
 export interface FieldSpec {
   name: string
   label: string
-  help: string
+  /** Present value (including "") wins over hints.help; undefined falls back. */
+  help?: string
   /** Section heading this field belongs to, when the schema declares one. */
   group?: string | null
   required: boolean
@@ -1390,20 +1419,49 @@ export interface FieldSpec {
   readOnly?: boolean
   secret?: boolean
   json?: boolean
-  validation: { regex?: string | null; minLength?: number | null; maxLength?: number | null }
-  hints: FieldHints
+  validation?: { regex?: string | null; minLength?: number | null; maxLength?: number | null }
+  hints?: FieldHints
   sanitize: string[]
   source: { table: string; column: string } | null
   /** Optional grid span in 'grid' layout; 'full' spans all columns. */
   span?: 1 | 2 | 'full'
   /** Optional virtual keyboard & numeric alignment hint. */
-  inputMode?: 'decimal' | 'numeric' | 'search'
+  inputMode?: 'decimal' | 'numeric' | 'search' | 'text'
+  autocapitalize?: 'none' | 'sentences' | 'words' | 'characters'
+  autocomplete?: string
+  spellcheck?: 'true' | 'false'
+  hostAddress?: HostAddressOptions
 }
 
 export interface FormSpec {
   id: string
   title: string
   fields: FieldSpec[]
+}
+
+export interface DetailedFormError {
+  code: string
+  message: string
+}
+
+export interface DetailedFormResult {
+  valid: boolean
+  errors: Record<string, string>
+  fields: Record<string, DetailedFormError>
+}
+
+const HOST_ADDRESS_DEFAULT_MESSAGES: Record<HostAddressErrorCode, string> = ${JSON.stringify(HOST_ADDRESS_ERROR_DEFAULTS, null, 2)}
+
+function hostAddressOptions(field: FieldSpec): HostAddressOptions | undefined {
+  if (field.type !== 'host-address' && field.hostAddress === undefined) return undefined
+  const opts: HostAddressOptions = { ...(field.hostAddress ?? {}) }
+  if (opts.maxLength === undefined) {
+    const fallback = field.validation?.maxLength
+    if (typeof fallback === 'number' && Number.isFinite(fallback) && Number.isInteger(fallback) && fallback > 0) {
+      opts.maxLength = fallback
+    }
+  }
+  return opts
 }
 
 /** Minimal element factory. Children may be nodes, strings, or nested arrays. */
@@ -1449,7 +1507,16 @@ export function renderField(
   onChange: (name: string, value: string) => void,
 ): HTMLElement {
   const id = fieldId(field.name)
-  const describedBy = error ? \`\${id}-error\` : field.help ? \`\${id}-help\` : undefined
+  const effectiveHelp = field.help !== undefined ? field.help : (field.hints?.help ?? '')
+  const describedBy = error ? \`\${id}-error\` : effectiveHelp ? \`\${id}-help\` : undefined
+  const rawHostOptions = field.hostAddress
+  const omitMaxlength = field.control === 'textarea'
+    || ((field.type === 'host-address' || rawHostOptions !== undefined) && (
+      rawHostOptions?.allowPort === true
+      || rawHostOptions?.allowBrackets === true
+      || rawHostOptions?.maxLength !== undefined
+    ))
+  const maxLength = omitMaxlength ? undefined : (field.validation?.maxLength ?? undefined)
 
   const common: Record<string, unknown> = {
     id,
@@ -1458,12 +1525,16 @@ export function renderField(
     required: field.required,
     disabled: field.readOnly === true || busy,
     readOnly: field.readOnly === true,
-    autocomplete: field.control === 'password' ? 'new-password' : 'off',
+    autocomplete: field.autocomplete !== undefined
+      ? field.autocomplete
+      : (field.control === 'password' ? 'new-password' : 'off'),
+    autocapitalize: field.autocapitalize,
+    spellcheck: field.control === 'textarea' ? (field.spellcheck ?? 'false') : field.spellcheck,
     'aria-invalid': error ? 'true' : 'false',
     'aria-describedby': describedBy,
     placeholder: field.hints?.placeholder ?? '',
     minlength: field.validation?.minLength ?? undefined,
-    maxlength: field.control === 'textarea' ? undefined : (field.validation?.maxLength ?? undefined),
+    maxlength: maxLength,
     oninput: (e: Event) => onChange(field.name, (e.target as HTMLInputElement).value),
   }
 
@@ -1480,7 +1551,7 @@ export function renderField(
     select.value = value || (field.options?.[0] ?? '')
     control = select
   } else if (field.control === 'textarea') {
-    const textarea = h('textarea', { ...common, rows: 5, spellcheck: 'false' })
+    const textarea = h('textarea', { ...common, rows: 5, spellcheck: field.spellcheck ?? 'false' })
     textarea.value = value
     control = textarea
   } else {
@@ -1512,11 +1583,8 @@ export function renderField(
     const message = h('div', { class: ${JSON.stringify(messageClass)} })
     // An error replaces the help text rather than stacking with it: one reason
     // per row keeps the reserved line one line tall, so nothing below moves.
-    if (!error && (field.help || field.hints?.help)) {
-      // The same sentence can arrive in both places (a generated spec carries
-      // the help at the top level and under hints); show it once.
-      const helpText = [...new Set([field.help, field.hints?.help].filter(Boolean))].join(' \\u2014 ')
-      message.appendChild(h('div', { class: ${JSON.stringify(helpClass)}, id: \`\${id}-help\` }, helpText))
+    if (!error && effectiveHelp !== '') {
+      message.appendChild(h('div', { class: ${JSON.stringify(helpClass)}, id: \`\${id}-help\` }, effectiveHelp))
     }
     if (error) {
       message.appendChild(h('div', { class: ${JSON.stringify(errorClass)}, id: \`\${id}-error\`, role: 'alert' }, error))
@@ -1561,27 +1629,48 @@ export interface FormOptions {
  * malformed regex in the catalog is treated as "no constraint" rather than
  * failing the form.
  */
-export function validateForm(
+export function validateFormDetailed(
   spec: FormSpec,
   values: Record<string, string>,
-): Record<string, string> {
+): DetailedFormResult {
   const errors: Record<string, string> = {}
+  const fields: Record<string, DetailedFormError> = {}
+  const record = (field: FieldSpec, code: string, message: string): void => {
+    errors[field.name] = message
+    fields[field.name] = { code, message }
+  }
+
   for (const field of spec.fields) {
     if (field.control === 'hidden') continue
     const value = values[field.name] ?? ''
     const v = field.validation ?? {}
 
     if (field.required && value.trim() === '') {
-      errors[field.name] = field.hints?.error?.required ?? \`\${field.label} is required\`
+      record(field, 'EMPTY', field.hints?.error?.required ?? \`\${field.label} is required\`)
       continue
     }
+
+    const isHostAddress = field.type === 'host-address' || field.hostAddress !== undefined
+    if (isHostAddress) {
+      // Optional whitespace-only values are treated like optional empty ones.
+      if (value.trim() === '') continue
+      const result = validateHostAddress(value, hostAddressOptions(field))
+      if (!result.ok) {
+        const message = field.hints?.error?.codes?.[result.code]
+          ?? HOST_ADDRESS_DEFAULT_MESSAGES[result.code]
+          ?? 'Invalid host or IP address'
+        record(field, result.code, message)
+      }
+      continue
+    }
+
     if (value === '') continue
 
     if (field.json) {
       try {
         JSON.parse(value)
       } catch {
-        errors[field.name] = 'must be valid JSON'
+        record(field, 'INVALID_JSON', 'must be valid JSON')
         continue
       }
     }
@@ -1594,22 +1683,35 @@ export function validateForm(
         ok = true
       }
       if (!ok) {
-        errors[field.name] = field.hints?.error?.format ?? \`\${field.label} has an invalid format\`
+        record(field, 'INVALID_FORMAT', field.hints?.error?.format ?? \`\${field.label} has an invalid format\`)
         continue
       }
     }
 
     if (v.minLength != null && value.length < v.minLength) {
-      errors[field.name] =
-        field.hints?.error?.tooShort ?? \`\${field.label} must be at least \${v.minLength} characters\`
+      record(
+        field,
+        'TOO_SHORT',
+        field.hints?.error?.tooShort ?? \`\${field.label} must be at least \${v.minLength} characters\`,
+      )
       continue
     }
     if (v.maxLength != null && field.control !== 'textarea' && value.length > v.maxLength) {
-      errors[field.name] =
-        field.hints?.error?.tooLong ?? \`\${field.label} must be at most \${v.maxLength} characters\`
+      record(
+        field,
+        'TOO_LONG',
+        field.hints?.error?.tooLong ?? \`\${field.label} must be at most \${v.maxLength} characters\`,
+      )
     }
   }
-  return errors
+  return { valid: Object.keys(fields).length === 0, errors, fields }
+}
+
+export function validateForm(
+  spec: FormSpec,
+  values: Record<string, string>,
+): Record<string, string> {
+  return validateFormDetailed(spec, values).errors
 }
 
 /**
@@ -1630,10 +1732,12 @@ export function sanitizeForm(
       continue
     }
     let value = values[field.name] ?? ''
+    const isHostAddress = field.type === 'host-address' || field.hostAddress !== undefined
     // maxLength bounds the stored value; \`slice\` in the catalog's own recipe
-    // does too, but only where the recipe asks for it. A textarea is exempt so
-    // a long entry is not silently truncated.
-    const max = v_max(field)
+    // does too, but only where the recipe asks for it. A textarea and
+    // host-address fields are exempt so ports/brackets are not truncated and
+    // validation owns TOO_LONG.
+    const max = isHostAddress ? null : v_max(field)
     for (const step of field.sanitize?.length ? field.sanitize : ['trim']) {
       // The recipe names the length as a token, slice(0, maxLength); it is
       // resolved here, not inside the step, so a null bound means no bound.
@@ -1641,6 +1745,13 @@ export function sanitizeForm(
     }
     if (max && field.control !== 'textarea') {
       value = value.slice(0, max)
+    }
+    if (isHostAddress) {
+      const opts = hostAddressOptions(field)
+      if (opts?.normalizeOutput === 'canonical') {
+        const result = validateHostAddress(value, opts)
+        if (result.ok) value = result.value
+      }
     }
     out[field.name] = value
   }

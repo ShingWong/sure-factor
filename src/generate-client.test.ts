@@ -486,10 +486,12 @@ Charged at signing.';`),
     expect(gen.module).toContain('if (end !== undefined && !Number.isFinite(end)) return value')
   })
 
-  it('shows help once when the same text arrives at both levels', () => {
-    // A generated spec carries the help at the top level and under hints, and
-    // the renderer used to concatenate both.
-    expect(result.module).toContain('new Set([field.help, field.hints?.help]')
+  it('uses field.help as authoritative without concatenating a second source', () => {
+    // A generated spec carries the effective help at the top level and under
+    // hints; the renderer takes the present top-level value (including an
+    // empty-string suppression) and only falls back when it is undefined.
+    expect(result.module).toContain("field.help !== undefined ? field.help : (field.hints?.help ?? '')")
+    expect(result.module).not.toContain("join(' \\u2014 ')")
   })
 })
 
