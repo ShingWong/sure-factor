@@ -1,3 +1,5 @@
+import type { HostAddressErrorCode, HostAddressOptions } from './host-address.js'
+
 export interface TypeMatch {
   sql?: string
   regex?: string
@@ -19,13 +21,28 @@ export interface TypeHints {
     required?: string
     tooShort?: string
     tooLong?: string
+    codes?: Partial<Record<HostAddressErrorCode, string>>
   }
+}
+
+export interface TypeUi {
+  inputMode?: string
+  autocapitalize?: string
+  autocomplete?: string
+  spellcheck?: string
+}
+
+export interface FieldOverrides {
+  help?: string
+  placeholder?: string
+  maxLength?: number | null
+  hostAddress?: HostAddressOptions
 }
 
 export interface TypeTierConfig {
   validation: { regex?: string | null; maxLength?: number | null }
   sanitize: string[]
-  hints: Record<string, { placeholder?: string; help?: string }>
+  hints: Record<string, TypeHints>
 }
 
 export interface TypeSecurity {
@@ -43,6 +60,8 @@ export interface CatalogType {
     output?: string[]
   }
   hints?: Record<string, TypeHints>
+  /** Default input metadata propagated to generated specs/templates. */
+  ui?: TypeUi
   tiers?: Record<string, TypeTierConfig>
   security?: TypeSecurity
 }

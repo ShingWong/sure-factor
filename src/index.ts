@@ -25,10 +25,21 @@ export { sanitize, sanitizeInput, sanitizeOutput } from './sanitize.js'
 export { renderFooter, escapeHtml, safeHref, FOOTER_CLASSES } from './footer.js'
 export type { FooterOptions, FooterLink, FooterCredit } from './footer.js'
 export { renderMarkdown } from './markdown.js'
+export {
+  validateHostAddress,
+  normalizeHostAddressOptions,
+  HOST_ADDRESS_FAMILIES,
+  HOST_ADDRESS_MAX_LENGTH,
+  HOST_ADDRESS_ERROR_DEFAULTS,
+  type HostAddressFamily,
+  type HostAddressOptions,
+  type HostAddressErrorCode,
+  type HostAddressResult,
+} from './host-address.js'
 export { toYaml, toJson, fromJson, toMarkdown, toXml, fromXml, convert } from './serialize.js'
 export { formatCode, formatGeneratedOutput, formatGeneratedStoreOutput } from './format.js'
 export type { FormattedOutput, FormattedStoreOutput } from './format.js'
-export type { CatalogType, CatalogComponent, CatalogAsset } from './types.js'
+export type { CatalogType, CatalogComponent, CatalogAsset, FieldOverrides } from './types.js'
 export type {
   ComponentFamily,
   ComponentDataShape,

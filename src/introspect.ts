@@ -12,6 +12,11 @@ export interface ColumnInfo {
   group?: string | null
   /** Values from a `CHECK (column IN (…))` constraint, in declaration order. */
   enumValues?: string[] | null
+  /**
+   * Optional explicit catalog type selection. Takes precedence over the
+   * catalog's name/data-type matching; unknown IDs fail closed at generation.
+   */
+  catalogType?: string
 }
 
 export interface TableInfo {

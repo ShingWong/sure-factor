@@ -79,10 +79,12 @@ column a type, rename it to something the catalog recognises, or add a type to
 
 ## Read the catalog, do not dump it
 
-`loadAllTypesSync()` returns all 21 types — roughly 11k tokens as JSON. The
+`loadAllTypesSync()` returns all 22 types — roughly 11k tokens as JSON. The
 catalog is YAML on disk, one type per file, and one type is the unit you want.
 Accounting types include `money-minor`, `iso-currency`, `account-code`,
-`fiscal-period` and `journal-ref`.
+`fiscal-period` and `journal-ref`; `host-address` provides deterministic
+syntactic IPv4/IPv6/hostname validation and is selected explicitly rather than
+by name inference.
 
 ```bash
 cat node_modules/@shing.wong/sure-factor/catalog/types/email.yaml   # 2.3 KB
@@ -199,12 +201,25 @@ password and phone. A `CHECK (x IN (…))` becomes a `<select>` with those
 options. If a field needs a control the schema cannot express, extend the
 catalog — do not post-process the generated module.
 
+For a host name or IP literal, select `host-address` explicitly via
+`ColumnInfo.catalogType` or `catalogTypeOverrides: { "table.column":
+"host-address" }`; it has no name-inference rule so postal `address` columns
+keep `us-address`. Configure validation with `fieldOverrides["table.column"]
+.hostAddress` (`allowSingleLabel`, `allowBrackets`, `allowPort`,
+`normalizeOutput`) and override `help`/`placeholder`/`maxLength` on the same
+object. `validateHostAddress` is exported from the package root and
+`@shing.wong/sure-factor/host-address`; generated forms also expose
+`validateFormDetailed` (code + localized message), and server Zod routes call
+the same validator. Help precedence is override > column comment > preset;
+there is no em-dash concatenation and `help: ""` suppresses the node and its
+`aria-describedby` reference.
+
 ## Edit the spec, regenerate; never edit generated code
 
-Generated modules are large because they are complete: a 7-field form is 16,856
-chars, and each extra field adds roughly 700. The 25-table module is ~100,000
-chars — **16,856 of that is fixed boilerplate that does not change when a field
-does.**
+Generated modules are large because they are complete: a 7-field form is 33,380
+chars, and each extra field adds roughly 785. The 25-table module is ~98,000
+chars — **33,380 of that is fixed boilerplate (including the inlined
+host-address validator) that does not change when a field does.**
 
 To change one field, change the input and regenerate. Do not read a generated
 module to find the field, and do not edit the module to change the field.
@@ -232,10 +247,11 @@ through, do not hardcode `sure-form__field` in a consumer.
 spec interfaces, so a `new Function` probe fails on the interfaces rather than
 on a real defect.
 
-Then exercise the functions the module exports — `validateForm`, `sanitizeForm`
-if it is a form. Reading the source tells you a function exists; calling it
-tells you it works. A generated sanitiser that compiles and does nothing is
-exactly the defect worth testing for.
+Then exercise the functions the module exports — `validateForm`,
+`validateFormDetailed`, `sanitizeForm` if it is a form. Reading the source
+tells you a function exists; calling it tells you it works. A generated
+sanitiser that compiles and does nothing is exactly the defect worth testing
+for.
 
 Commit the generated module. It is the artefact the application builds, and a
 suite that compiles a committed module without regenerating can be green

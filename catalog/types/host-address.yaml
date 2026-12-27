@@ -1,0 +1,274 @@
+# SPDX-License-Identifier: MIT
+name: host-address
+description: Host name or IPv4/IPv6 literal (syntactic validation only; no DNS or network I/O)
+validation:
+  regex: null
+  maxLength: 253
+  lookup: null
+sanitize:
+  input: [trim]
+  output: []
+ui:
+  inputMode: text
+  autocapitalize: none
+  autocomplete: off
+  spellcheck: 'false'
+hints:
+  en:
+    placeholder: 'example.com or 192.0.2.10'
+    help: Hostname or IPv4/IPv6 address.
+    error:
+      format: Enter a valid hostname or IP address
+      required: Host or IP address is required
+      codes:
+        EMPTY: Host or IP address is required
+        TOO_LONG: Host or IP address is too long
+        SCHEME_NOT_ALLOWED: Enter a host name or IP literal without a URL scheme
+        WHITESPACE_NOT_ALLOWED: Host or IP address cannot contain whitespace
+        USERINFO_NOT_ALLOWED: Host or IP address cannot contain user information
+        PATH_NOT_ALLOWED: Host or IP address cannot contain a path, query or fragment
+        INVALID_BRACKETS: Brackets are only valid around an IPv6 address
+        PORT_NOT_ALLOWED: Ports are not allowed in this field
+        INVALID_PORT: Port must be an integer from 1 to 65535 without leading zeros
+        FAMILY_NOT_ALLOWED: This address family is not allowed for this field
+        INVALID_IPV4: Enter a valid IPv4 address (four octets from 0 to 255)
+        INVALID_IPV6: Enter a valid IPv6 address
+        INVALID_HOSTNAME: Enter a valid host name or IP address
+  es:
+    placeholder: 'example.com o 192.0.2.10'
+    help: Nombre de host o dirección IPv4/IPv6.
+    error:
+      format: Introduzca un nombre de host o una dirección IP válida
+      required: Se requiere un nombre de host o una dirección IP
+      codes:
+        EMPTY: Se requiere un nombre de host o una dirección IP
+        TOO_LONG: El nombre de host o la dirección IP es demasiado largo
+        SCHEME_NOT_ALLOWED: Introduzca un nombre de host o una IP literal sin esquema de URL
+        WHITESPACE_NOT_ALLOWED: El nombre de host o la dirección IP no puede contener espacios
+        USERINFO_NOT_ALLOWED: El nombre de host o la dirección IP no puede contener información de usuario
+        PATH_NOT_ALLOWED: El nombre de host o la dirección IP no puede contener ruta, consulta ni fragmento
+        INVALID_BRACKETS: Los corchetes solo son válidos alrededor de una dirección IPv6
+        PORT_NOT_ALLOWED: No se permiten puertos en este campo
+        INVALID_PORT: El puerto debe ser un entero de 1 a 65535 sin ceros a la izquierda
+        FAMILY_NOT_ALLOWED: Esta familia de direcciones no está permitida para este campo
+        INVALID_IPV4: Introduzca una dirección IPv4 válida (cuatro octetos de 0 a 255)
+        INVALID_IPV6: Introduzca una dirección IPv6 válida
+        INVALID_HOSTNAME: Introduzca un nombre de host o una dirección IP válida
+  fr:
+    placeholder: 'example.com ou 192.0.2.10'
+    help: Nom d’hôte ou adresse IPv4/IPv6.
+    error:
+      format: Saisissez un nom d’hôte ou une adresse IP valide
+      required: Un nom d’hôte ou une adresse IP est requis
+      codes:
+        EMPTY: Un nom d’hôte ou une adresse IP est requis
+        TOO_LONG: Le nom d’hôte ou l’adresse IP est trop long
+        SCHEME_NOT_ALLOWED: Saisissez un nom d’hôte ou une IP littérale sans schéma d’URL
+        WHITESPACE_NOT_ALLOWED: Le nom d’hôte ou l’adresse IP ne peut pas contenir d’espaces
+        USERINFO_NOT_ALLOWED: Le nom d’hôte ou l’adresse IP ne peut pas contenir d’informations utilisateur
+        PATH_NOT_ALLOWED: Le nom d’hôte ou l’adresse IP ne peut pas contenir de chemin, de requête ni de fragment
+        INVALID_BRACKETS: Les crochets ne sont valides qu’autour d’une adresse IPv6
+        PORT_NOT_ALLOWED: Les ports ne sont pas autorisés dans ce champ
+        INVALID_PORT: Le port doit être un entier de 1 à 65535 sans zéro initial
+        FAMILY_NOT_ALLOWED: Cette famille d’adresses n’est pas autorisée pour ce champ
+        INVALID_IPV4: Saisissez une adresse IPv4 valide (quatre octets de 0 à 255)
+        INVALID_IPV6: Saisissez une adresse IPv6 valide
+        INVALID_HOSTNAME: Saisissez un nom d’hôte ou une adresse IP valide
+tiers:
+  vibe:
+    validation: { regex: null, maxLength: 253, lookup: null }
+    sanitize: [trim]
+    hints:
+      en:
+        placeholder: example.com or 192.0.2.10
+        help: Hostname or IPv4/IPv6 address.
+        error:
+          format: Enter a valid hostname or IP address
+          required: Host or IP address is required
+          codes:
+            EMPTY: Host or IP address is required
+            TOO_LONG: Host or IP address is too long
+            SCHEME_NOT_ALLOWED: Enter a host name or IP literal without a URL scheme
+            WHITESPACE_NOT_ALLOWED: Host or IP address cannot contain whitespace
+            USERINFO_NOT_ALLOWED: Host or IP address cannot contain user information
+            PATH_NOT_ALLOWED: 'Host or IP address cannot contain a path, query or fragment'
+            INVALID_BRACKETS: Brackets are only valid around an IPv6 address
+            PORT_NOT_ALLOWED: Ports are not allowed in this field
+            INVALID_PORT: Port must be an integer from 1 to 65535 without leading zeros
+            FAMILY_NOT_ALLOWED: This address family is not allowed for this field
+            INVALID_IPV4: Enter a valid IPv4 address (four octets from 0 to 255)
+            INVALID_IPV6: Enter a valid IPv6 address
+            INVALID_HOSTNAME: Enter a valid host name or IP address
+      es:
+        placeholder: example.com o 192.0.2.10
+        help: Nombre de host o dirección IPv4/IPv6.
+        error:
+          format: Introduzca un nombre de host o una dirección IP válida
+          required: Se requiere un nombre de host o una dirección IP
+          codes:
+            EMPTY: Se requiere un nombre de host o una dirección IP
+            TOO_LONG: El nombre de host o la dirección IP es demasiado largo
+            SCHEME_NOT_ALLOWED: Introduzca un nombre de host o una IP literal sin esquema de URL
+            WHITESPACE_NOT_ALLOWED: El nombre de host o la dirección IP no puede contener espacios
+            USERINFO_NOT_ALLOWED: El nombre de host o la dirección IP no puede contener información de usuario
+            PATH_NOT_ALLOWED: 'El nombre de host o la dirección IP no puede contener ruta, consulta ni fragmento'
+            INVALID_BRACKETS: Los corchetes solo son válidos alrededor de una dirección IPv6
+            PORT_NOT_ALLOWED: No se permiten puertos en este campo
+            INVALID_PORT: El puerto debe ser un entero de 1 a 65535 sin ceros a la izquierda
+            FAMILY_NOT_ALLOWED: Esta familia de direcciones no está permitida para este campo
+            INVALID_IPV4: Introduzca una dirección IPv4 válida (cuatro octetos de 0 a 255)
+            INVALID_IPV6: Introduzca una dirección IPv6 válida
+            INVALID_HOSTNAME: Introduzca un nombre de host o una dirección IP válida
+      fr:
+        placeholder: example.com ou 192.0.2.10
+        help: 'Nom d’hôte ou adresse IPv4/IPv6.'
+        error:
+          format: 'Saisissez un nom d’hôte ou une adresse IP valide'
+          required: 'Un nom d’hôte ou une adresse IP est requis'
+          codes:
+            EMPTY: 'Un nom d’hôte ou une adresse IP est requis'
+            TOO_LONG: 'Le nom d’hôte ou l’adresse IP est trop long'
+            SCHEME_NOT_ALLOWED: 'Saisissez un nom d’hôte ou une IP littérale sans schéma d’URL'
+            WHITESPACE_NOT_ALLOWED: 'Le nom d’hôte ou l’adresse IP ne peut pas contenir d’espaces'
+            USERINFO_NOT_ALLOWED: 'Le nom d’hôte ou l’adresse IP ne peut pas contenir d’informations utilisateur'
+            PATH_NOT_ALLOWED: 'Le nom d’hôte ou l’adresse IP ne peut pas contenir de chemin, de requête ni de fragment'
+            INVALID_BRACKETS: 'Les crochets ne sont valides qu’autour d’une adresse IPv6'
+            PORT_NOT_ALLOWED: Les ports ne sont pas autorisés dans ce champ
+            INVALID_PORT: Le port doit être un entier de 1 à 65535 sans zéro initial
+            FAMILY_NOT_ALLOWED: 'Cette famille d’adresses n’est pas autorisée pour ce champ'
+            INVALID_IPV4: Saisissez une adresse IPv4 valide (quatre octets de 0 à 255)
+            INVALID_IPV6: Saisissez une adresse IPv6 valide
+            INVALID_HOSTNAME: 'Saisissez un nom d’hôte ou une adresse IP valide'
+  prototype:
+    validation: { regex: null, maxLength: 253, lookup: null }
+    sanitize: [trim]
+    hints:
+      en:
+        placeholder: example.com or 192.0.2.10
+        help: Hostname or IPv4/IPv6 address.
+        error:
+          format: Enter a valid hostname or IP address
+          required: Host or IP address is required
+          codes:
+            EMPTY: Host or IP address is required
+            TOO_LONG: Host or IP address is too long
+            SCHEME_NOT_ALLOWED: Enter a host name or IP literal without a URL scheme
+            WHITESPACE_NOT_ALLOWED: Host or IP address cannot contain whitespace
+            USERINFO_NOT_ALLOWED: Host or IP address cannot contain user information
+            PATH_NOT_ALLOWED: 'Host or IP address cannot contain a path, query or fragment'
+            INVALID_BRACKETS: Brackets are only valid around an IPv6 address
+            PORT_NOT_ALLOWED: Ports are not allowed in this field
+            INVALID_PORT: Port must be an integer from 1 to 65535 without leading zeros
+            FAMILY_NOT_ALLOWED: This address family is not allowed for this field
+            INVALID_IPV4: Enter a valid IPv4 address (four octets from 0 to 255)
+            INVALID_IPV6: Enter a valid IPv6 address
+            INVALID_HOSTNAME: Enter a valid host name or IP address
+      es:
+        placeholder: example.com o 192.0.2.10
+        help: Nombre de host o dirección IPv4/IPv6.
+        error:
+          format: Introduzca un nombre de host o una dirección IP válida
+          required: Se requiere un nombre de host o una dirección IP
+          codes:
+            EMPTY: Se requiere un nombre de host o una dirección IP
+            TOO_LONG: El nombre de host o la dirección IP es demasiado largo
+            SCHEME_NOT_ALLOWED: Introduzca un nombre de host o una IP literal sin esquema de URL
+            WHITESPACE_NOT_ALLOWED: El nombre de host o la dirección IP no puede contener espacios
+            USERINFO_NOT_ALLOWED: El nombre de host o la dirección IP no puede contener información de usuario
+            PATH_NOT_ALLOWED: 'El nombre de host o la dirección IP no puede contener ruta, consulta ni fragmento'
+            INVALID_BRACKETS: Los corchetes solo son válidos alrededor de una dirección IPv6
+            PORT_NOT_ALLOWED: No se permiten puertos en este campo
+            INVALID_PORT: El puerto debe ser un entero de 1 a 65535 sin ceros a la izquierda
+            FAMILY_NOT_ALLOWED: Esta familia de direcciones no está permitida para este campo
+            INVALID_IPV4: Introduzca una dirección IPv4 válida (cuatro octetos de 0 a 255)
+            INVALID_IPV6: Introduzca una dirección IPv6 válida
+            INVALID_HOSTNAME: Introduzca un nombre de host o una dirección IP válida
+      fr:
+        placeholder: example.com ou 192.0.2.10
+        help: 'Nom d’hôte ou adresse IPv4/IPv6.'
+        error:
+          format: 'Saisissez un nom d’hôte ou une adresse IP valide'
+          required: 'Un nom d’hôte ou une adresse IP est requis'
+          codes:
+            EMPTY: 'Un nom d’hôte ou une adresse IP est requis'
+            TOO_LONG: 'Le nom d’hôte ou l’adresse IP est trop long'
+            SCHEME_NOT_ALLOWED: 'Saisissez un nom d’hôte ou une IP littérale sans schéma d’URL'
+            WHITESPACE_NOT_ALLOWED: 'Le nom d’hôte ou l’adresse IP ne peut pas contenir d’espaces'
+            USERINFO_NOT_ALLOWED: 'Le nom d’hôte ou l’adresse IP ne peut pas contenir d’informations utilisateur'
+            PATH_NOT_ALLOWED: 'Le nom d’hôte ou l’adresse IP ne peut pas contenir de chemin, de requête ni de fragment'
+            INVALID_BRACKETS: 'Les crochets ne sont valides qu’autour d’une adresse IPv6'
+            PORT_NOT_ALLOWED: Les ports ne sont pas autorisés dans ce champ
+            INVALID_PORT: Le port doit être un entier de 1 à 65535 sans zéro initial
+            FAMILY_NOT_ALLOWED: 'Cette famille d’adresses n’est pas autorisée pour ce champ'
+            INVALID_IPV4: Saisissez une adresse IPv4 valide (quatre octets de 0 à 255)
+            INVALID_IPV6: Saisissez une adresse IPv6 valide
+            INVALID_HOSTNAME: 'Saisissez un nom d’hôte ou une adresse IP valide'
+  production:
+    validation: { regex: null, maxLength: 253, lookup: null }
+    sanitize: [trim]
+    hints:
+      en:
+        placeholder: example.com or 192.0.2.10
+        help: Hostname or IPv4/IPv6 address.
+        error:
+          format: Enter a valid hostname or IP address
+          required: Host or IP address is required
+          codes:
+            EMPTY: Host or IP address is required
+            TOO_LONG: Host or IP address is too long
+            SCHEME_NOT_ALLOWED: Enter a host name or IP literal without a URL scheme
+            WHITESPACE_NOT_ALLOWED: Host or IP address cannot contain whitespace
+            USERINFO_NOT_ALLOWED: Host or IP address cannot contain user information
+            PATH_NOT_ALLOWED: 'Host or IP address cannot contain a path, query or fragment'
+            INVALID_BRACKETS: Brackets are only valid around an IPv6 address
+            PORT_NOT_ALLOWED: Ports are not allowed in this field
+            INVALID_PORT: Port must be an integer from 1 to 65535 without leading zeros
+            FAMILY_NOT_ALLOWED: This address family is not allowed for this field
+            INVALID_IPV4: Enter a valid IPv4 address (four octets from 0 to 255)
+            INVALID_IPV6: Enter a valid IPv6 address
+            INVALID_HOSTNAME: Enter a valid host name or IP address
+      es:
+        placeholder: example.com o 192.0.2.10
+        help: Nombre de host o dirección IPv4/IPv6.
+        error:
+          format: Introduzca un nombre de host o una dirección IP válida
+          required: Se requiere un nombre de host o una dirección IP
+          codes:
+            EMPTY: Se requiere un nombre de host o una dirección IP
+            TOO_LONG: El nombre de host o la dirección IP es demasiado largo
+            SCHEME_NOT_ALLOWED: Introduzca un nombre de host o una IP literal sin esquema de URL
+            WHITESPACE_NOT_ALLOWED: El nombre de host o la dirección IP no puede contener espacios
+            USERINFO_NOT_ALLOWED: El nombre de host o la dirección IP no puede contener información de usuario
+            PATH_NOT_ALLOWED: 'El nombre de host o la dirección IP no puede contener ruta, consulta ni fragmento'
+            INVALID_BRACKETS: Los corchetes solo son válidos alrededor de una dirección IPv6
+            PORT_NOT_ALLOWED: No se permiten puertos en este campo
+            INVALID_PORT: El puerto debe ser un entero de 1 a 65535 sin ceros a la izquierda
+            FAMILY_NOT_ALLOWED: Esta familia de direcciones no está permitida para este campo
+            INVALID_IPV4: Introduzca una dirección IPv4 válida (cuatro octetos de 0 a 255)
+            INVALID_IPV6: Introduzca una dirección IPv6 válida
+            INVALID_HOSTNAME: Introduzca un nombre de host o una dirección IP válida
+      fr:
+        placeholder: example.com ou 192.0.2.10
+        help: 'Nom d’hôte ou adresse IPv4/IPv6.'
+        error:
+          format: 'Saisissez un nom d’hôte ou une adresse IP valide'
+          required: 'Un nom d’hôte ou une adresse IP est requis'
+          codes:
+            EMPTY: 'Un nom d’hôte ou une adresse IP est requis'
+            TOO_LONG: 'Le nom d’hôte ou l’adresse IP est trop long'
+            SCHEME_NOT_ALLOWED: 'Saisissez un nom d’hôte ou une IP littérale sans schéma d’URL'
+            WHITESPACE_NOT_ALLOWED: 'Le nom d’hôte ou l’adresse IP ne peut pas contenir d’espaces'
+            USERINFO_NOT_ALLOWED: 'Le nom d’hôte ou l’adresse IP ne peut pas contenir d’informations utilisateur'
+            PATH_NOT_ALLOWED: 'Le nom d’hôte ou l’adresse IP ne peut pas contenir de chemin, de requête ni de fragment'
+            INVALID_BRACKETS: 'Les crochets ne sont valides qu’autour d’une adresse IPv6'
+            PORT_NOT_ALLOWED: Les ports ne sont pas autorisés dans ce champ
+            INVALID_PORT: Le port doit être un entier de 1 à 65535 sans zéro initial
+            FAMILY_NOT_ALLOWED: 'Cette famille d’adresses n’est pas autorisée pour ce champ'
+            INVALID_IPV4: Saisissez une adresse IPv4 valide (quatre octets de 0 à 255)
+            INVALID_IPV6: Saisissez une adresse IPv6 valide
+            INVALID_HOSTNAME: 'Saisissez un nom d’hôte ou une adresse IP valide'
+security:
+  encrypt: false
+  notes:
+    - 'Syntactic validation only; never performs DNS lookups or network I/O'
+    - 'Explicit selection only: no match.sql rule (avoids name collisions with postal addresses)'

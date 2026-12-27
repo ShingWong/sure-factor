@@ -1,6 +1,6 @@
 {
   "name": "@shing.wong/sure-factor",
-  "version": "0.8.4",
+  "version": "0.9.0",
   "description": "Database schema to production-grade UI — type catalog, validation, sanitization, i18n, audio, and tiered code generation.",
   "license": "MIT",
   "publishConfig": {
@@ -47,6 +47,10 @@
     "./generate-client": {
       "types": "./dist/generate-client.d.ts",
       "import": "./dist/generate-client.js"
+    },
+    "./host-address": {
+      "types": "./dist/host-address.d.ts",
+      "import": "./dist/host-address.js"
     }
   },
   "files": [

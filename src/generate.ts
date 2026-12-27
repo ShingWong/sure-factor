@@ -3,9 +3,11 @@ import { readFileSync, existsSync } from 'fs'
 import { createRequire } from 'module'
 import { join, dirname } from 'path'
 import type { SchemaInfo, ColumnInfo } from './introspect.js'
-import type { CatalogType, CatalogComponent } from './types.js'
+import type { CatalogType, CatalogComponent, FieldOverrides } from './types.js'
+import type { HostAddressOptions } from './host-address.js'
 import { matchColumnToTypeSync, loadAllTypesSync } from './match.js'
 import { parseYaml } from './parse-yaml.js'
+import { GenerationConfig, normalizeLocale, type ResolvedField } from './field-config.js'
 import { objectBody, sanitizeStepLiteral, toRegexLiteral, uniqueKey } from './generate-internal.js'
 import { assertValidDocumentPart, isDocumentPart } from './catalog.js'
 import { compose, type ComponentName } from '@shing.wong/sure-ui'
@@ -29,6 +31,10 @@ export interface GenerateOptions {
    */
   tableName?: string
   resource?: string
+  /** Explicit catalog type selection keyed by "table.column". */
+  catalogTypeOverrides?: Record<string, string>
+  /** Per-field overrides keyed by "table.column". */
+  fieldOverrides?: Record<string, FieldOverrides>
   /**
    * A caller-supplied catalog definition, e.g. a report entry parsed from
    * sure-store/components/*.yaml. When absent, `component` is loaded from
@@ -69,15 +75,25 @@ export function generateForTier(schema: SchemaInfo, options: GenerateOptions): G
 
   const tableName = resolveTableName(schema, options)
   const allTypes = loadAllTypesSync()
+  const config = new GenerationConfig(schema, options, allTypes, tableName)
   // One resource per call. Keeping the owning table on each field still
   // matters: a repeated column name must not collide with another entry.
   const fields: ScopedField[] = []
   for (const table of schema.tables) {
     if (table.tableName !== tableName) continue
     for (const column of table.columns) {
-      const matched = matchColumnToTypeSync(column, allTypes, tier)
-      if (matched) {
-        fields.push({ table: table.tableName, column, type: matched.type })
+      const type = config.resolveType(
+        table.tableName,
+        column,
+        () => matchColumnToTypeSync(column, allTypes, tier)?.type ?? null,
+      )
+      if (type) {
+        fields.push({
+          table: table.tableName,
+          column,
+          type,
+          resolved: config.resolveField(table.tableName, column, type),
+        })
       }
     }
   }
@@ -91,12 +107,12 @@ export function generateForTier(schema: SchemaInfo, options: GenerateOptions): G
 
     const key = uniqueKey(validationEntries, table, column.columnName)
 
-    if (tierConfig.validation?.regex) {
+    if (type.name !== 'host-address' && tierConfig.validation?.regex) {
       const chain = validationEntries.get(key) ?? []
       chain.push(`.regex(${toRegexLiteral(tierConfig.validation.regex)})`)
       validationEntries.set(key, chain)
     }
-    if (tierConfig.validation?.maxLength) {
+    if (type.name !== 'host-address' && tierConfig.validation?.maxLength) {
       const chain = validationEntries.get(key) ?? []
       chain.push(`.max(${tierConfig.validation.maxLength})`)
       validationEntries.set(key, chain)
@@ -110,9 +126,9 @@ export function generateForTier(schema: SchemaInfo, options: GenerateOptions): G
   }
 
   return {
-    routes: generateRoutes(fields, tableName),
+    routes: generateRoutes(fields, tableName, normalizeLocale(options.locale)),
     template: generateTemplate(component, fields, options, tableName),
-    i18n: generateI18n(fields, options.locale ?? 'en'),
+    i18n: generateI18n(fields, normalizeLocale(options.locale)),
     styles: generateStyles(component, options.theme ?? 'nord'),
     scripts: resolveComponentScripts(component),
     notifications: notificationsRuntime(component),
@@ -151,19 +167,33 @@ function resolveTableName(schema: SchemaInfo, options: GenerateOptions): string 
   return name
 }
 
-function generateRoutes(fields: ScopedField[], tableName: string): string {
+function generateRoutes(fields: ScopedField[], tableName: string, locale: ReturnType<typeof normalizeLocale>): string {
   const tableFields = fields.filter(f => f.table === tableName)
+  const hasHostAddress = tableFields.some(({ type }) => type.name === 'host-address')
+  let hostMessages: Record<string, string> = {}
+  if (hasHostAddress) {
+    const type = tableFields.find(({ type }) => type.name === 'host-address')!.type
+    const hints = type.hints?.[locale] ?? type.hints?.en
+    hostMessages = { ...(hints?.error?.codes ?? {}) }
+  }
 
   // Build the zod schema inline so the module that validates a payload is the
-  // same module that serves it. Previously this file imported `z` and
-  // `sanitize`, used neither, and registered no routes at all.
+  // same module that serves it. Host-address fields use the shared syntactic
+  // validator; other catalog fields keep their regex/max chain.
   const validators = tableFields
-    .map(({ column, type }) => {
+    .map(({ column, type, resolved }) => {
+      if (type.name === 'host-address') {
+        const options = JSON.stringify(resolved.hostAddress ?? {})
+        const skipOptionalEmpty = column.isNullable
+          ? "if (result.code === 'EMPTY') return; "
+          : ''
+        return `  ${JSON.stringify(column.columnName)}: z.string().superRefine((value, ctx) => { const result = validateHostAddress(value, ${options}); if (!result.ok) { ${skipOptionalEmpty}ctx.addIssue({ code: z.ZodIssueCode.custom, message: HOST_ADDRESS_MESSAGES[result.code] ?? result.code, params: { code: result.code } }) } }),`
+      }
       const tierConfig = type.tiers?.production ?? type.tiers?.prototype
       const parts: string[] = []
       if (tierConfig?.validation?.regex) parts.push(`.regex(${toRegexLiteral(tierConfig.validation.regex)})`)
       if (tierConfig?.validation?.maxLength) parts.push(`.max(${tierConfig.validation.maxLength})`)
-      return parts.length > 0 ? `  ${JSON.stringify(column.columnName)}: z.string()${parts.join('')}` : ''
+      return parts.length > 0 ? `  ${JSON.stringify(column.columnName)}: z.string()${parts.join('')},` : ''
     })
     .filter(Boolean)
 
@@ -175,14 +205,19 @@ function generateRoutes(fields: ScopedField[], tableName: string): string {
       return `  ${JSON.stringify(column.columnName)}: (v: unknown) => sanitize(String(v ?? ''), [${steps}])`
     })
 
+  const hostImport = hasHostAddress ? `import { validateHostAddress } from 'sure-factor/host-address'\n` : ''
+  const hostConst = hasHostAddress
+    ? `const HOST_ADDRESS_MESSAGES: Record<string, string> = ${JSON.stringify(hostMessages)}\n\n`
+    : ''
+
   return `import { Router } from 'express'
 import { z } from 'zod'
 import { sanitize } from 'sure-factor/sanitize'
-
+${hostImport}
 // Generated from sure-factor catalog. Table: ${tableName}
 
-export const createSchema = z.object({
-${validators.join(',\n') || '  // no catalog validators matched for this table'}
+${hostConst}export const createSchema = z.object({
+${validators.join('\n') || '  // no catalog validators matched for this table'}
 })
 
 export const createSanitizer: Record<string, (v: unknown) => string> = {
@@ -233,7 +268,7 @@ function safeHandlebarKey(value: string): string {
 }
 
 /** A column matched to a catalog type, scoped to one table (the resource). */
-type ScopedField = { table: string; column: ColumnInfo; type: CatalogType }
+type ScopedField = { table: string; column: ColumnInfo; type: CatalogType; resolved: ResolvedField }
 
 /**
  * Dispatch on what the catalog entry actually is. A report entry is a
@@ -247,7 +282,7 @@ function generateTemplate(component: CatalogComponent, fields: ScopedField[], op
   if (isSplitLineEditorComponent(component)) return generateSplitLineEditorTemplate(component, fields, tableName)
   if (isApprovalBannerComponent(component)) return generateApprovalBannerTemplate(component, fields, tableName)
   if (isTableComponent(component)) return generateTableTemplate(component, fields, tableName)
-  return generateFormTemplate(component, fields)
+  return generateFormTemplate(component, fields, normalizeLocale(options.locale))
 }
 
 /** Generic catalog component archetypes contributed through sure-store/components. */
@@ -269,7 +304,7 @@ function isApprovalBannerComponent(component: CatalogComponent): boolean {
     || (typeof cc.approve === 'string' && typeof cc.reject === 'string')
 }
 
-function isNumericField(field: ScopedField): boolean {
+function isNumericField(field: Pick<ScopedField, 'column' | 'type'>): boolean {
   return field.type.name === 'money-minor'
     || ['debit', 'credit', 'amount', 'balance', 'subtotal', 'total'].includes(field.column.columnName.toLowerCase())
 }
@@ -293,7 +328,7 @@ function generateTreeTableTemplate(component: CatalogComponent, fields: ScopedFi
   ).join('\n') || `      <!-- no catalog-matched columns for ${htmlAttr(tableName)} -->`
   const firstKey = fields[0] ? safeHandlebarKey(fields[0].column.columnName) : 'label'
   const cells = fields.map(({ column, type }, index) => {
-    const cls = `${cellClass}${isNumericField({ column, type, table: tableName }) ? ` ${numClass}` : ''}`
+    const cls = `${cellClass}${isNumericField({ column, type }) ? ` ${numClass}` : ''}`
     const key = safeHandlebarKey(column.columnName)
     if (index === 0) {
       return `        <td class="${cls}"><div class="${nodeClass}"><button type="button" class="${toggleClass}" aria-expanded="false" aria-label="Toggle"><span class="${chevronClass}" aria-hidden="true">&#9656;</span></button><span class="${labelClass}">{{this.${key}}}</span></div></td>`
@@ -402,7 +437,7 @@ function isTableComponent(component: CatalogComponent): boolean {
   return typeof cc.row === 'string' || typeof cc.cell === 'string'
 }
 
-function generateFormTemplate(component: CatalogComponent, fields: ScopedField[]): string {
+function generateFormTemplate(component: CatalogComponent, fields: ScopedField[], _locale: ReturnType<typeof normalizeLocale>): string {
   const cc = component.cssClasses ?? {}
   const fClass = htmlAttr(cc.field ?? 'field')
   const lClass = htmlAttr(cc.label ?? 'field-label')
@@ -410,28 +445,42 @@ function generateFormTemplate(component: CatalogComponent, fields: ScopedField[]
   const eClass = htmlAttr(cc.error ?? 'field-error')
   const hClass = htmlAttr(cc.help ?? 'field-help')
 
-  const fieldHtml = fields.map(({ column, type }) => {
+  const fieldHtml = fields.map(({ column, type, resolved }, index) => {
     const safeName = safeHandlebarKey(column.columnName)
     const attrName = htmlAttr(column.columnName)
     // An i18n expression is `{{i18n "key"}}` — the inner double quotes would
     // terminate the attribute they sit in, so the whole value is entity-escaped
     // and the template reads it back through the triple-stash.
     const label = `{{i18n &quot;types.${htmlAttr(type.name)}.label&quot;}}`
-    const placeholder = `{{{i18n &quot;types.${htmlAttr(type.name)}.placeholder&quot;}}}`
-    const help = `{{i18n &quot;types.${htmlAttr(type.name)}.help&quot;}}`
+    const placeholder = `{{{i18n &quot;fields.${index}.placeholder&quot;}}}`
+    const help = `{{i18n &quot;fields.${index}.help&quot;}}`
     const errorKey = `{{i18n &quot;types.${htmlAttr(type.name)}.error.format&quot;}}`
     const inputType = inputTypeForColumn(column)
+    const ui = type.ui ?? {}
+    const metadata: string[] = []
+    if (ui.inputMode) metadata.push(`inputmode="${htmlAttr(ui.inputMode)}"`)
+    if (ui.autocapitalize) metadata.push(`autocapitalize="${htmlAttr(ui.autocapitalize)}"`)
+    if (ui.autocomplete) metadata.push(`autocomplete="${htmlAttr(ui.autocomplete)}"`)
+    if (ui.spellcheck) metadata.push(`spellcheck="${htmlAttr(ui.spellcheck)}"`)
+    const metaAttr = metadata.length > 0 ? ` ${metadata.join(' ')}` : ''
+    const isHostAddress = type.name === 'host-address'
+    const hostOptions = resolved.hostAddress
+    const omitHostMaxlength = !isHostAddress
+      || resolved.maxLength === null
+      || hostOptions?.allowPort === true
+      || hostOptions?.allowBrackets === true
+      || hostOptions?.maxLength !== undefined
+    const maxlengthAttr = !omitHostMaxlength && resolved.maxLength !== null ? ` maxlength="${resolved.maxLength}"` : ''
     const inputAttrs = inputType === 'checkbox'
-      ? `type="checkbox" id="${attrName}" name="${attrName}" class="${iClass}"`
-      : `type="${inputType}" id="${attrName}" name="${attrName}" class="${iClass}" placeholder="${placeholder}" value="{{values.${safeName}}}"`
+      ? `type="checkbox" id="${attrName}" name="${attrName}" class="${iClass}"${metaAttr}`
+      : `type="${inputType}" id="${attrName}" name="${attrName}" class="${iClass}" placeholder="${placeholder}" value="{{values.${safeName}}}"${metaAttr}${maxlengthAttr}`
+    const helpSpan = resolved.help !== '' ? `\n      <span class="${hClass}">${help}</span>` : ''
     return `
   <div class="${fClass}">
     <label class="${lClass}" for="${attrName}">${label}</label>
     <input ${inputAttrs} />
     {{#if errors.${safeName}}}
-      <span class="${eClass}" role="alert">${errorKey}</span>
-    {{else}}
-      <span class="${hClass}">${help}</span>
+      <span class="${eClass}" role="alert">${errorKey}</span>{{else}}${helpSpan}
     {{/if}}
   </div>`
   }).join('\n')
@@ -562,15 +611,22 @@ ${tbody}
 
 function generateI18n(fields: ScopedField[], locale: string): Record<string, string> {
   const result: Record<string, string> = {}
-  for (const { type } of fields) {
-    const hints = type.hints?.[locale]
+  for (let index = 0; index < fields.length; index++) {
+    const field = fields[index]!
+    const { type, resolved } = field
+    const hints = type.hints?.[locale] ?? type.hints?.en
     if (hints) {
       result[`types.${type.name}.label`] = type.name
       result[`types.${type.name}.placeholder`] = hints.placeholder ?? ''
       result[`types.${type.name}.help`] = hints.help ?? ''
       result[`types.${type.name}.error.format`] = hints.error?.format ?? ''
       result[`types.${type.name}.error.required`] = hints.error?.required ?? ''
+      for (const [code, message] of Object.entries(hints.error?.codes ?? {})) {
+        result[`types.${type.name}.error.codes.${code}`] = message
+      }
     }
+    result[`fields.${index}.placeholder`] = resolved.placeholder
+    result[`fields.${index}.help`] = resolved.help
   }
   return result
 }
